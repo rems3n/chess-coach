@@ -28,6 +28,7 @@ test('Timed match as Black, tap-to-move, reload and PGN review', async ({ page }
   await page.click('#setup button');
   await expect(page.locator('.status')).toContainText('Your move');
   await expect(page.locator('#coachInput')).toHaveCount(0);
+  await expect(page.locator('#involvement')).toHaveCount(0);
   const board = page.locator('#play-board cg-board');
   const { width } = await board.boundingBox();
   for (const i of [6, 4]) await board.tap({ position: { x: (width * 3.5) / 8, y: (width * (i + 0.5)) / 8 } });
@@ -158,4 +159,118 @@ test('Game review keeps the board and correct side during a two-move comparison'
   const g = (await state(page)).games[0];
   expect(g.color).toBe('black');
   expect(g.result).toBe('win');
+});
+
+test('Slider adjusts mid-game, remembers the level, and defers quieter tips to exact positions', async ({
+  page,
+}) => {
+  const replies = ['e7e5', 'b8c6', 'g8f6'];
+  await page.route('**/api/opponent-move', (r) => r.fulfill({ json: { move: replies.shift() } }));
+  await page.route('**/api/coach-gate', (r) => {
+    const { mode, lastMoveSan } = r.request().postDataJSON();
+    return r.fulfill({
+      json: {
+        shouldIntervene: mode === 'every',
+        errorMove: false,
+        classification: 'best_or_near_best',
+        prompt: 'Discuss ' + lastMoveSan,
+      },
+    });
+  });
+  await page.route('**/api/analyze-game', (r) =>
+    r.fulfill({
+      json: {
+        version: 3,
+        playerColor: 'white',
+        complete: true,
+        moves: [],
+        analyzedMoves: 3,
+        total: 3,
+      },
+    }),
+  );
+  await page.goto('/#/play');
+  const slider = page.getByRole('slider', { name: 'Coach involvement' });
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Every move');
+  await notation(page, 'e4');
+  await expect(page.locator('.card.coach .cue')).toContainText('Discuss e4');
+  await expect(page.locator('.status')).toContainText('Your move');
+  await slider.press('Home');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Major errors');
+  await page.reload();
+  await expect(slider).toHaveValue('0');
+  for (const m of ['Nf3', 'Bc4']) {
+    await notation(page, m);
+    await expect(page.locator('.status')).toContainText('Your move');
+    await expect(page.locator('.card.coach .cue')).toHaveCount(0);
+  }
+  await doAct(page, 'gameMenu');
+  await doAct(page, 'resign');
+  await expect(page.locator('.savedTips summary')).toContainText('2 tips');
+  await doAct(page, 'postgame');
+  await page.reload();
+  await page.locator('.savedTips summary').click();
+  await expect(page.locator('.savedTips')).toContainText('Discuss Nf3');
+  await expect(page.locator('.savedTips')).not.toContainText('Discuss e4');
+  await doAct(page, 'tip:2');
+  const chess = new Chess();
+  chess.move('e4');
+  chess.move('e5');
+  await expect(page.locator('#review-board')).toHaveAttribute('data-fen', chess.fen());
+  await expect(page.locator('.sidepanel .cue')).toContainText('Discuss Nf3');
+});
+
+test('An old coaching reply cannot interrupt play after a change of level or a takeback', async ({
+  page,
+}) => {
+  let release;
+  const waiting = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/opponent-move', (r) => r.fulfill({ json: { move: 'e7e5' } }));
+  await page.route('**/api/coach-gate', async (r) => {
+    await waiting;
+    await r.fulfill({
+      json: { shouldIntervene: true, errorMove: true, classification: 'mistake', prompt: 'Check the reply.' },
+    });
+  });
+  await page.goto('/#/play');
+  const response = page.waitForResponse('**/api/coach-gate');
+  await notation(page, 'e4');
+  await expect(page.locator('.status')).toContainText('Your move');
+  await page.locator('#involvement').press('Home');
+  release();
+  await response;
+  await expect.poll(async () => (await state(page)).live.coaching[0].text).toBe('Check the reply.');
+  await expect(page.locator('.card.coach .cue')).toHaveCount(0);
+  await doAct(page, 'undo');
+  expect((await state(page)).live.coaching).toEqual({});
+});
+
+test('Stockfish catches mate in one at minimum involvement and pauses only for the blunder', async ({
+  page,
+}) => {
+  test.skip(!process.env.STOCKFISH_PATH, 'Requires a local Stockfish engine');
+  const chess = new Chess();
+  chess.move('f3');
+  chess.move('e5');
+  await page.goto('/#/train');
+  await doAct(page, 'positionTest');
+  await page.fill('#pos textarea', chess.fen());
+  await page.click('#pos button');
+  await page.click('#setup button');
+  await page.locator('#involvement').press('Home');
+  await doAct(page, 'playTab:settings');
+  await page.check('#pauseOnError');
+  await notation(page, 'g4');
+  await expect(page.locator('.card.coach .cue')).toContainText('Blunder');
+  await expect(page.locator('.card.coach .cue')).toContainText('mate');
+  await expect(page.locator('.status')).toContainText('Paused');
+  expect((await state(page)).live.moves).toEqual(['g2g4']);
+  await doAct(page, 'undo');
+  await page.locator('#involvement').press('End');
+  await notation(page, 'e4');
+  await expect(page.locator('.status')).toContainText('Your move');
+  await expect(page.locator('.card.coach .cue')).toContainText('e4 controls');
 });

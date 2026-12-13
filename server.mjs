@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { analyzeFen } from './lib/stockfish.mjs';
 import { Chess } from 'chess.js';
 import { opponent, maiaReady } from './lib/opponent.mjs';
-import { inspect, teach, cue, explain } from './lib/instructor.mjs';
+import { inspect, teach, cue, explain, moveTip } from './lib/instructor.mjs';
+import { intervention } from './public/coaching.js';
 import { analyzeGame } from './lib/game-analysis.mjs';
 import { initDb } from './lib/db.mjs';
 import {
@@ -244,21 +245,20 @@ const server = http.createServer(async (req, res) => {
               history: o.history,
               depth: url.pathname === '/api/compare' ? 14 : 11,
             });
-            const shouldIntervene =
-              !!d.playedMove &&
-              !d.uncertain &&
-              !d.practical.reasonable &&
-              ['mistake', 'blunder', ...(o.mode === 'guided' ? ['inaccuracy'] : [])].includes(
-                d.classification,
-              );
+            const { shouldIntervene, error } = intervention(o.mode, o.history?.moves?.length || 0, d);
+            const hint = cue(d, o.rating >= 1800);
             return send({
               decision: d,
               shouldIntervene,
+              errorMove: error,
               classification: d.classification,
               cpLoss: d.cpLoss,
-              hint: cue(d, o.rating >= 1800),
+              hint,
               explanation: explain(d),
-              prompt: shouldIntervene ? cue(d, o.rating >= 1800) : 'This move is playable.',
+              prompt:
+                error || !d.playedMove || (!d.uncertain && d.classification === 'mistake')
+                  ? hint
+                  : moveTip(d),
             });
           }
         }

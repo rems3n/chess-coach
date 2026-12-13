@@ -1,3 +1,4 @@
+import { levels, levelFor, scheduled, question } from './coaching.js';
 import { loadCache, writeCache, forgetCache } from './storage.js';
 import { foundations, syllabus, instruction } from './course.js';
 import { Chess } from './vendor/chess.js';
@@ -160,6 +161,10 @@ function sync() {
 }
 function load(state) {
   s = { ...structuredClone(noAccount), ...state };
+  if (s.settings.coachMode === 'guided') {
+    s.settings.coachMode = 'normal';
+    s.settings.pauseOnError = true;
+  }
   if (user && !state.goal) s.goal = user.goals?.next || s.goal;
   live = s.live || newGame({ elo: s.settings.opponentElo || 1450 });
   session = s.session || null;
@@ -412,6 +417,7 @@ function render() {
     const e = document.getElementById(id);
     if (e) e.value = v;
   }
+  if (focus === 'involvement') $('#involvement')?.focus({ preventScroll: true });
   if (focus && drafts[focus] != null) {
     const e = document.getElementById(focus);
     e?.focus({ preventScroll: true });
@@ -612,6 +618,7 @@ function newGame({
     assisted: type !== 'match',
     paused: false,
     marks: [],
+    coaching: {},
     revision: 0,
   };
 }
@@ -695,6 +702,44 @@ function setup(fen) {
     } else go('play');
   };
 }
+function involvement() {
+  const level = levelFor(s.settings.coachMode),
+    index = levels.indexOf(level),
+    muted = s.settings.coachMode === 'ask_only',
+    title = muted ? 'On request' : level.label;
+  return `<div class="involvement">
+    <div class="row"><label for="involvement">Coach involvement</label><b id="intensity">${title}</b></div>
+    <input type="range" id="involvement" min="0" max="${levels.length - 1}" step="1" value="${index}" aria-valuetext="${title}" aria-describedby="frequency" ${muted ? 'disabled' : ''}>
+    <small id="frequency">${muted ? 'Turn off “Only when asked” in Settings to adjust.' : frequency(level)}</small>
+  </div>`;
+}
+function frequency(level) {
+  if (level.help) return level.help;
+  return level.interval === 1
+    ? 'Feedback after every move you play.'
+    : 'Every ' + level.interval + ' moves you play, plus mistakes and blunders.';
+}
+function tipText(note, analysis) {
+  // A deeper search can overturn the initial verdict. Keep the original coaching
+  // question unless it now conflicts with the review or there was no live check.
+  if (analysis?.explanation && analysis.classification !== note.classification) return analysis.explanation;
+  return note.text;
+}
+function savedTips(g) {
+  const tips = Object.entries(g.coaching || {}).filter(([, note]) => !note.shown);
+  if (!tips.length) return '';
+  const analysis = new Map(g.analysis?.moves?.map((m) => [m.ply - 1, m]));
+  const priority = { blunder: 3, mistake: 2, inaccuracy: 1 };
+  const rank = ([ply, note]) => priority[analysis.get(+ply)?.classification || note.classification] || 0;
+  const items = tips
+    .sort((a, b) => rank(b) - rank(a))
+    .map(([ply, note]) => {
+      const m = analysis.get(+ply);
+      return act('tip:' + ply, `<b>${esc(note.move)}</b><span>${esc(tipText(note, m))}</span>`, 'quiet');
+    });
+  return `<details class="savedTips"><summary>Saved for review · ${tips.length} ${tips.length === 1 ? 'tip' : 'tips'}</summary>
+    <small>Select a move to revisit the position.</small><div>${items.join('')}</div></details>`;
+}
 function play() {
   const b = liveBoard(),
     c = live.side,
@@ -719,21 +764,24 @@ function play() {
               ? 'Your move · Check'
               : 'Your move'
             : 'Waiting for reply');
-  const h = b.history(),
-    opts = [
-      ['normal', 'After key moves'],
-      ['guided', 'Pause to discuss'],
-      ['minimal', 'Major errors'],
-      ['ask_only', 'Only when asked'],
-    ];
+  const h = b.history();
   return `<div class="row compact"><h1>${cap(live.type)}</h1><div class="line">${act('setup', 'New game', 'outline', 'plus')}${act('gameMenu', 'Options', 'quiet', 'settings-2')}</div></div>
  <section class="workspace"><article class="boardCard">${flipped ? me : foe}${board('play-board', b, c, can ? playerMove : null)}${flipped ? foe : me}
  <div class="line controls">${!silent() ? act('undo', 'Undo / Try again', 'quiet', 'rotate-ccw', !playing || !h.length || s.settings.allowTakebacks === false || !b.history({ verbose: true }).some((x) => x.color === c) ? 'disabled' : '') : ''}${act('flip', 'Flip', 'quiet', 'flip-vertical-2')}${act('notation', 'Move', 'quiet', 'list-checks')}
  ${!silent() && playing ? act('pause', live.paused ? 'Resume' : 'Pause', 'quiet', live.paused ? 'play' : 'pause') : ''}</div>
  <div class="row status" aria-live="polite"><b>${esc(msg)}</b>${problem ? act('retryReply', 'Retry', 'primary') : live.result && h.length ? act('postgame', 'Review game', 'primary') : live.paused ? act('pause', 'Continue', 'primary') : act('mark', 'Bookmark', 'quiet', 'bookmark')}</div>
- </article><aside class="card coach"><div class="tabs">${silent() ? '' : act('playTab:coach', 'Coach', playTab === 'coach' ? 'under' : '')}${act('playTab:moves', 'Moves · ' + h.length, playTab === 'moves' || silent() ? 'under' : '')}${!silent() ? act('playTab:settings', 'Settings', playTab === 'settings' ? 'under' : '') : ''}</div>
- ${!silent() && live.cue ? `<div class="cue">${esc(live.cue)} ${live.paused && s.settings.allowTakebacks !== false ? act('undo', 'Try again', 'text') : ''}</div>` : ''}
- ${silent() || playTab === 'moves' ? `<div class="scroll"><h3>${silent() ? 'Silent match' : 'Move history'}</h3>${notation(b)}<p>${silent() ? 'Coaching starts after the game.' : ''}</p></div>` : playTab === 'settings' ? `<label>Coach feedback${select('coachMode', opts, s.settings.coachMode || 'normal')}</label>` : coach()}
+ </article><aside class="card coach">
+ ${!silent() && live.cue ? `<div class="cue" role="status">${esc(live.cue)} ${live.paused && s.settings.allowTakebacks !== false ? act('undo', 'Try again', 'text') : ''}</div>` : ''}
+ ${!playing ? savedTips(live) : silent() ? '' : involvement()}
+ <div class="tabs">${silent() ? '' : act('playTab:coach', 'Coach', playTab === 'coach' ? 'under' : '')}${act('playTab:moves', 'Moves · ' + h.length, playTab === 'moves' || silent() ? 'under' : '')}${!silent() ? act('playTab:settings', 'Settings', playTab === 'settings' ? 'under' : '') : ''}</div>
+ ${
+   silent() || playTab === 'moves'
+     ? `<div class="scroll"><h3>${silent() ? 'Silent match' : 'Move history'}</h3>${notation(b)}<p>${silent() ? 'Coaching starts after the game.' : ''}</p></div>`
+     : playTab === 'settings'
+       ? `<label class="check"><input type="checkbox" id="onlyAsked" ${s.settings.coachMode === 'ask_only' ? 'checked' : ''}> Only when asked</label>
+ <label class="check"><input type="checkbox" id="pauseOnError" ${s.settings.pauseOnError ? 'checked' : ''} ${s.settings.coachMode === 'ask_only' ? 'disabled' : ''}> Pause on flagged errors</label>`
+       : coach()
+ }
  ${!silent() ? `<label class="check"><input type="checkbox" id="takebackToggle" ${s.settings.allowTakebacks === false ? '' : 'checked'}> Takebacks</label>` : ''}</aside></section>`;
 }
 function notation(b) {
@@ -757,6 +805,7 @@ function finish(result, reason, analyze = true) {
   live.anchor = 0;
   live.result = result;
   live.reason = reason;
+  live.cue = '';
   live.revision++;
   thinking?.abort();
   thinking = null;
@@ -815,6 +864,7 @@ function finish(result, reason, analyze = true) {
       result,
       endTime: now() / 1000,
       marks: live.marks,
+      coaching: live.coaching,
       timeClass: !min ? 'practice' : min < 10 ? 'blitz' : 'rapid',
     };
     s.games.unshift(record);
@@ -852,6 +902,13 @@ function commitMove(m) {
   if (live.anchor) {
     live.time[c] += live.inc;
     live.anchor = now();
+  }
+  if (c === live.side && live.type !== 'match') {
+    (live.coaching ??= {})[live.moves.length] = {
+      move: m.before.split(' ')[5] + (c === 'w' ? '. ' : '…') + m.san,
+      text: question(m),
+      shown: false,
+    };
   }
   live.moves.push(m.lan);
   live.revision++;
@@ -933,9 +990,15 @@ async function playerMove(m) {
       at: now(),
     });
   const mode = live.type === 'match' ? 'assessment' : s.settings.coachMode || 'normal',
-    guided = mode === 'guided',
+    ply = history.moves.length,
+    note = live.coaching?.[ply],
+    guided = !!s.settings.pauseOnError && !['assessment', 'ask_only'].includes(mode),
     id = live.id,
     rev = live.revision;
+  if (note && scheduled(mode, ply)) {
+    live.cue = m.san + ' · ' + note.text;
+    note.shown = true;
+  }
   if (guided) gate = rev;
   updatePlay();
   if (!guided) maybeReply();
@@ -950,24 +1013,26 @@ async function playerMove(m) {
       rating: prof.currentRating || 1500,
       retryContext: original,
     });
-    if (
-      id !== live.id ||
-      live.result ||
-      live.moves[history.moves.length] !== m.lan ||
-      live.revision > rev + 1
-    )
+    // An undo followed by the same move must not inherit an earlier request.
+    if (id !== live.id || live.result || live.coaching?.[ply] !== note) return;
+    const error = r.errorMove ?? (r.shouldIntervene && ['mistake', 'blunder'].includes(r.classification));
+    if (r.prompt) note.text = r.prompt;
+    if (!r.decision?.uncertain) note.classification = r.classification;
+    if (live.moves.length > ply + 2 || mode !== (s.settings.coachMode || 'normal')) {
+      note.shown = false;
       return;
-    if (r.shouldIntervene) {
-      live.marks.push(history.moves.length);
-      live.cue = guided
-        ? r.prompt
-        : 'Saved ' + m.san + ' for review. ' + (mode === 'minimal' ? '' : r.prompt);
-      if (guided && gate === rev) pause();
-    } else if (original) live.cue = 'Retry saved. Compare the two replies in review.';
+    }
+    if (r.shouldIntervene && r.prompt) {
+      if (error) live.marks.push(ply);
+      live.cue = error ? cap(r.classification) + ' · Revisit ' + m.san + '. ' + r.prompt : r.prompt;
+      note.shown = true;
+      if (error && guided && gate === rev && s.settings.pauseOnError) pause();
+    }
   } catch {
-    if (id === live.id) live.cue = 'Analysis delayed. You can continue playing.';
+    // The local question remains available until full-game analysis runs.
+    if (id === live.id && !live.result && live.coaching?.[ply] === note) note.shown = false;
   } finally {
-    if (id === live.id) {
+    if (id === live.id && !live.result && live.coaching?.[ply] === note) {
       if (gate === rev) gate = null;
       updatePlay();
       if (guided) maybeReply();
@@ -988,6 +1053,7 @@ function undo() {
   live.moves.length = i;
   live.snapshots.length = i;
   live.marks = live.marks.filter((x) => x < i);
+  for (const ply in live.coaching) if (+ply >= i) delete live.coaching[ply];
   live.paused = false;
   live.anchor = live.control === '0' ? 0 : now();
   retry = { originalMoveSan: h[i].san, originalMoveUci: h[i].lan, fen: h[i].before };
@@ -1038,8 +1104,15 @@ function redrawJob() {
     ['analyze', 'progress', 'review'].includes(route) &&
     !modal.open &&
     !document.activeElement?.matches('input,textarea')
-  )
+  ) {
+    const scroll = $('.savedTips[open] > div')?.scrollTop;
     render();
+    const tips = $('.savedTips');
+    if (tips && scroll != null) {
+      tips.open = true;
+      tips.querySelector('div').scrollTop = scroll;
+    }
+  }
 }
 async function runJobs() {
   if (job) return;
@@ -1261,6 +1334,7 @@ function review() {
  <div class="row"><div class="overline">${esc(status(g))}</div>${!complete(g) && !s.pending?.includes(g.id) ? act('analyze', 'Analyze', 'primary') : ''}</div>
  ${g.error ? `<div class="cue">${esc(g.error)}</div>` : ''}
  ${first && ply === 0 && first.ply !== 1 ? act('ply:' + (first.ply - 1), 'Review key decision', 'primary', 'target') : ''}
+ ${savedTips(g)}
  ${rv.feedback ? `<div class="cue">${esc(rv.feedback)}</div>` : ''}
  ${
    m
@@ -1882,6 +1956,15 @@ async function click(code) {
       delete rv.g.analysis;
       enqueue([rv.g]);
       break;
+    case 'tip': {
+      const g = route === 'play' ? s.games.find((g) => g.id === live.id) : rv.g;
+      const tip = g?.coaching?.[k];
+      if (!tip) return;
+      openReview(g, +k);
+      rv.feedback = tip.move + ' · ' + tipText(tip, atPly());
+      if (route === 'review') render();
+      return;
+    }
     case 'ply':
       return jump(+k);
     case 'back':
@@ -2030,6 +2113,15 @@ document.addEventListener('click', (e) => {
   click(b.dataset.act).catch((err) => toast(err.message));
 });
 app.addEventListener('input', (e) => {
+  if (e.target.id === 'involvement') {
+    const level = levels[+e.target.value];
+    if (s.settings.coachMode === level.mode) return;
+    s.settings.coachMode = level.mode;
+    $('#intensity').textContent = level.label;
+    $('#frequency').textContent = frequency(level);
+    e.target.setAttribute('aria-valuetext', level.label);
+    save();
+  }
   if (e.target.id === 'reflection') {
     (s.notes[rv.g.id + '-' + rv.ply] ??= {}).text = e.target.value;
     save();
@@ -2038,8 +2130,14 @@ app.addEventListener('input', (e) => {
 app.addEventListener('change', (e) => {
   const { id, value, checked } = e.target;
   if (id === 'takebackToggle') s.settings.allowTakebacks = checked;
-  else if (id === 'coachMode') s.settings.coachMode = value;
-  else if (id === 'focus') s.focus[s.track] = value;
+  else if (id === 'pauseOnError') s.settings.pauseOnError = checked;
+  else if (id === 'onlyAsked') {
+    if (checked) {
+      s.settings.previousMode = levelFor(s.settings.coachMode).mode;
+      live.cue = '';
+    }
+    s.settings.coachMode = checked ? 'ask_only' : levelFor(s.settings.previousMode).mode;
+  } else if (id === 'focus') s.focus[s.track] = value;
   else if (id === 'openSide') s.openSide = value;
   else if (['cause', 'confidence'].includes(id)) {
     (s.notes[rv.g.id + '-' + rv.ply] ??= {})[id] = value;
