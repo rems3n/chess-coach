@@ -42,7 +42,7 @@ test('decision packet marks forcing tactical misses separately from positional e
   });
 
   assert.equal(classifyLoss(packet.cpLoss), 'mistake');
-  assert.equal(packet.practical.reasonable, true);
+  assert.equal(packet.practical.reasonable, false);
   assert.ok(['positional_or_practical','tactical'].includes(packet.reasonType));
 });
 

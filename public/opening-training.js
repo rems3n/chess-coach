@@ -12,7 +12,7 @@ export function buildOpeningItems(games = []) {
   const byPosition=new Map();
   for(const game of games){
     for(const move of game.analysis?.moves||[]){
-      if(move.phase!=='opening'||!move.fen||!move.playedUci||!move.bestUci)continue;
+      if(move.uncertain||move.classification==='forced_loss'||move.phase!=='opening'||!move.fen||!move.playedUci||!move.bestUci)continue;
       const expectedUci=SOUND.has(move.classification)?move.playedUci:move.bestUci;
       const expectedSan=SOUND.has(move.classification)?move.playedSan:move.bestSan;
       const corrected=!SOUND.has(move.classification);

@@ -7,6 +7,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   use: {
     baseURL: 'http://127.0.0.1:3000',
+    launchOptions: process.env.TEST_CHROME ? {executablePath:process.env.TEST_CHROME,args:['--no-sandbox','--disable-gpu']} : {},
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     ...devices['Desktop Chrome']
