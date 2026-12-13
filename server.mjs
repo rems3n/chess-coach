@@ -96,6 +96,8 @@ async function chessComImport(username) {
 }
 
 const mime = {
+  '.woff': 'font/woff',
+  '.png': 'image/png',
   '.woff2': 'font/woff2',
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',

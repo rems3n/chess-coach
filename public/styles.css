@@ -1119,7 +1119,7 @@ dialog .cue {
     bottom: 0;
     background: white;
   }
-  .shell:has(input:not([type=range]):focus, textarea:focus) .mobile {
+  .shell:has(input:not([type='range']):focus, textarea:focus) .mobile {
     display: none;
   }
 }
@@ -1261,4 +1261,74 @@ dialog .cue {
   html {
     scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom));
   }
+}
+
+@font-face {
+  font-family: Display;
+  src: url(/landing/oswald.woff);
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: Score;
+  src: url(/landing/dm-mono.woff);
+  font-weight: 400;
+  font-display: swap;
+}
+.entry {
+  display: grid;
+  min-height: 100svh;
+  justify-items: center;
+  align-content: center;
+  gap: 26px;
+  padding: 32px 16px;
+  background: linear-gradient(120deg, #042f29, #075440);
+  color: #fffbed;
+}
+.entry a {
+  color: inherit;
+  font-weight: 700;
+  text-underline-offset: 4px;
+}
+.entry .entryBrand {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 24px;
+  font-weight: 800;
+  text-decoration: none;
+  letter-spacing: -0.05em;
+}
+.entryBrand svg {
+  color: #dcfd64;
+  width: 30px;
+  height: 30px;
+}
+.entry form {
+  width: min(100%, 420px);
+  background: #fffbed;
+  color: #092e26;
+  padding: clamp(22px, 5vw, 36px);
+  border-radius: 16px;
+  box-shadow: 0 6px 0 #042f29;
+}
+.entry h1 {
+  font:
+    700 clamp(32px, 7vw, 42px) / 1.1 Display,
+    DM,
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: -0.04em;
+}
+.entry input {
+  width: 100%;
+  display: block;
+  margin-top: 5px;
+}
+.entry .primary {
+  font-size: 16px;
+  min-height: 48px;
+}
+.entry small {
+  font-weight: 400;
 }

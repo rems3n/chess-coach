@@ -241,7 +241,11 @@ function go(page) {
 const scrollPositions = new Map();
 function navigate() {
   if (route) scrollPositions.set(route, window.scrollY);
-  route = location.hash.slice(2) || 'home';
+  route = location.hash.slice(2) || (user ? 'home' : 'welcome');
+  if (user && ['signup', 'login', 'welcome'].includes(route)) {
+    route = 'home';
+    history.replaceState(null, '', '#/home');
+  }
   if (route === 'learn') route = 'train';
   if (route === 'plan') {
     route = 'home';
@@ -384,7 +388,25 @@ function attempt(uci) {
   }
   onMove(moves[0]);
 }
+let disposeLanding;
+function showLanding() {
+  if (app.querySelector('#welcome')) return;
+  app.innerHTML = '<div id="welcome">Loading the lesson…</div>';
+  const host = $('#welcome');
+  import('./landing/live.js')
+    .then(({ mountLanding }) => {
+      if (host.isConnected) disposeLanding = mountLanding(host);
+    })
+    .catch(() => {
+      if (host.isConnected)
+        app.innerHTML = '<main class="entry"><a href="#/home">Open Chess Coach</a></main>';
+    });
+}
 function render() {
+  if (route !== 'welcome' && disposeLanding) {
+    disposeLanding();
+    disposeLanding = null;
+  }
   const focus = document.activeElement?.id,
     caret = document.activeElement?.selectionStart;
   const drafts = {};
@@ -394,6 +416,9 @@ function render() {
   prof = profile(s);
   const html = (
     {
+      welcome: () => '',
+      signup: () => entry(true),
+      login: () => entry(false),
       home,
       play,
       analyze,
@@ -410,6 +435,11 @@ function render() {
     ground.destroy();
     ground = null;
     bound = null;
+  }
+  if (route === 'welcome') return showLanding();
+  if (route === 'signup' || route === 'login') {
+    app.innerHTML = html;
+    return;
   }
   app.innerHTML = frame(html);
   mount();
@@ -1422,14 +1452,33 @@ function account() {
  }
  </div></div></section>`;
 }
+function entry(create) {
+  return `<main class="entry">
+  <a href="/" class="entryBrand">${icon('chess-knight')}Chess Coach</a>
+  <form id="accountForm" class="stack">
+   <h1>${create ? 'Create your account' : 'Sign in'}</h1>
+   ${create ? '<p>Save your games and track your progress for free.</p>' : ''}
+   <label>Email<input type="email" id="authEmail" autocomplete="email" required></label>
+   <label>Password<input type="password" id="authPassword" autocomplete="${create ? 'new-password' : 'current-password'}" ${create ? 'minlength="8" maxlength="200"' : ''} required>
+   ${create ? '<small>Use at least 8 characters.</small>' : ''}</label>
+   ${s.games.length ? '<label class="check"><input type="checkbox" id="merge"> Copy guest games into this account</label>' : ''}
+   <button class="primary" value="${create ? 'register' : 'login'}">${create ? 'Create free account' : 'Sign in'}</button>
+   <p>${create ? 'Already have an account? <a href="#/login">Sign in</a>' : 'New to Chess Coach? <a href="#/signup">Create a free account</a>'}</p>
+  </form>
+  <a href="#/play">Play as a guest</a>
+ </main>`;
+}
 async function auth(e) {
   e.preventDefault();
-  const merge = $('#merge').checked,
+  const merge = $('#merge')?.checked,
     old = s.games;
-  const { user: u } = await api('auth/' + (e.submitter.value || 'login'), {
-    email: $('#authEmail').value,
-    password: $('#authPassword').value,
-  });
+  const { user: u } = await api(
+    'auth/' + (e.submitter?.value || (route === 'signup' ? 'register' : 'login')),
+    {
+      email: $('#authEmail').value,
+      password: $('#authPassword').value,
+    },
+  );
   if (merge) {
     const existing = (await api('account/state')).state || {};
     const games = existing.games || [];
