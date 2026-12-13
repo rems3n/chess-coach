@@ -4,11 +4,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzeFen } from './lib/stockfish.mjs';
 import { Chess } from 'chess.js';
-import {opponent, maiaReady} from './lib/opponent.mjs';
-import {inspect, teach, cue, explain} from './lib/instructor.mjs';
-import {analyzeGame} from './lib/game-analysis.mjs';
+import { opponent, maiaReady } from './lib/opponent.mjs';
+import { inspect, teach, cue, explain } from './lib/instructor.mjs';
+import { analyzeGame } from './lib/game-analysis.mjs';
 import { initDb } from './lib/db.mjs';
-import { register, login, logout, currentUser, requireUser, getState, putState, updateProfile, clearSessionCookie } from './lib/auth.mjs';
+import {
+  register,
+  login,
+  logout,
+  currentUser,
+  requireUser,
+  getState,
+  putState,
+  updateProfile,
+  clearSessionCookie,
+} from './lib/auth.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, 'public');
@@ -18,7 +28,7 @@ const json = (res, status, body) => {
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
-    'access-control-allow-origin': '*'
+    'access-control-allow-origin': '*',
   });
   res.end(JSON.stringify(body));
 };
@@ -42,11 +52,15 @@ async function chessComImport(username) {
   const [profileRes, statsRes, archivesRes] = await Promise.all([
     fetch(`https://api.chess.com/pub/player/${encodeURIComponent(clean)}`, { headers }),
     fetch(`https://api.chess.com/pub/player/${encodeURIComponent(clean)}/stats`, { headers }),
-    fetch(`https://api.chess.com/pub/player/${encodeURIComponent(clean)}/games/archives`, { headers })
+    fetch(`https://api.chess.com/pub/player/${encodeURIComponent(clean)}/games/archives`, { headers }),
   ]);
   if (profileRes.status === 404) throw new Error('Chess.com user not found');
   if (!profileRes.ok || !statsRes.ok || !archivesRes.ok) throw new Error('Chess.com API request failed');
-  const [profile, stats, archivesJson] = await Promise.all([profileRes.json(), statsRes.json(), archivesRes.json()]);
+  const [profile, stats, archivesJson] = await Promise.all([
+    profileRes.json(),
+    statsRes.json(),
+    archivesRes.json(),
+  ]);
   const archives = archivesJson.archives || [];
   const selected = archives.slice(-3).reverse();
   const games = [];
@@ -56,8 +70,8 @@ async function chessComImport(username) {
     const data = await r.json();
     for (const g of (data.games || []).slice().reverse()) {
       if (games.length >= 150) break;
-      if(g.rules && g.rules!=='chess')continue;
-        const isWhite = (g.white?.username || '').toLowerCase() === clean;
+      if (g.rules && g.rules !== 'chess') continue;
+      const isWhite = (g.white?.username || '').toLowerCase() === clean;
       const me = isWhite ? g.white : g.black;
       const opp = isWhite ? g.black : g.white;
       games.push({
@@ -72,7 +86,7 @@ async function chessComImport(username) {
         opponent: opp?.username || 'Unknown',
         opponentRating: opp?.rating ?? null,
         result: me?.result || '',
-        rated: !!g.rated
+        rated: !!g.rated,
       });
     }
     if (games.length >= 150) break;
@@ -80,18 +94,34 @@ async function chessComImport(username) {
   return { profile, stats, games };
 }
 
-const mime = { '.woff2':'font/woff2', '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' };
+const mime = {
+  '.woff2': 'font/woff2',
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+};
 
-let ready=false;
+let ready = false;
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-    if (url.pathname === '/health') return json(res, 200, { ok:true, service:'chess-coach', version:3, maia:maiaReady(), engine:ready });
+    if (url.pathname === '/health')
+      return json(res, 200, {
+        ok: true,
+        service: 'chess-coach',
+        version: 3,
+        maia: maiaReady(),
+        engine: ready,
+      });
     if (url.pathname === '/api/auth/me' && req.method === 'GET') {
       try {
         const user = await currentUser(req);
         return json(res, 200, { user });
-      } catch (err) { return json(res, 500, { error: err.message || 'Account lookup failed' }); }
+      } catch (err) {
+        return json(res, 500, { error: err.message || 'Account lookup failed' });
+      }
     }
     if (url.pathname === '/api/auth/register' && req.method === 'POST') {
       try {
@@ -99,11 +129,13 @@ const server = http.createServer(async (req, res) => {
         const result = await register(req, {
           email: body.email,
           password: body.password,
-          displayName: body.displayName
+          displayName: body.displayName,
         });
         res.setHeader('Set-Cookie', result.cookie);
         return json(res, 201, { user: result.user });
-      } catch (err) { return json(res, 400, { error: err.message || 'Registration failed' }); }
+      } catch (err) {
+        return json(res, 400, { error: err.message || 'Registration failed' });
+      }
     }
     if (url.pathname === '/api/auth/login' && req.method === 'POST') {
       try {
@@ -111,10 +143,14 @@ const server = http.createServer(async (req, res) => {
         const result = await login(req, { email: body.email, password: body.password });
         res.setHeader('Set-Cookie', result.cookie);
         return json(res, 200, { user: result.user });
-      } catch (err) { return json(res, 401, { error: err.message || 'Login failed' }); }
+      } catch (err) {
+        return json(res, 401, { error: err.message || 'Login failed' });
+      }
     }
     if (url.pathname === '/api/auth/logout' && req.method === 'POST') {
-      try { await logout(req); } catch {}
+      try {
+        await logout(req);
+      } catch {}
       res.setHeader('Set-Cookie', clearSessionCookie(req));
       return json(res, 200, { ok: true });
     }
@@ -123,16 +159,21 @@ const server = http.createServer(async (req, res) => {
         const user = await requireUser(req);
         const row = await getState(user.id);
         return json(res, 200, { state: row.state || {}, updated_at: row.updated_at || null });
-      } catch (err) { return json(res, err.statusCode || 500, { error: err.message || 'State lookup failed' }); }
+      } catch (err) {
+        return json(res, err.statusCode || 500, { error: err.message || 'State lookup failed' });
+      }
     }
     if (url.pathname === '/api/account/state' && req.method === 'PUT') {
       try {
         const user = await requireUser(req);
         const body = await readJson(req, 24_000_000);
-        if(body.userId&&body.userId!==user.id)return json(res,409,{error:"Account changed. Reload before syncing."});
+        if (body.userId && body.userId !== user.id)
+          return json(res, 409, { error: 'Account changed. Reload before syncing.' });
         const row = await putState(user.id, body.state || {});
         return json(res, 200, { ok: true, updated_at: row.updated_at });
-      } catch (err) { return json(res, err.statusCode || 500, { error: err.message || 'State save failed' }); }
+      } catch (err) {
+        return json(res, err.statusCode || 500, { error: err.message || 'State save failed' });
+      }
     }
     if (url.pathname === '/api/account/profile' && req.method === 'PATCH') {
       try {
@@ -141,10 +182,12 @@ const server = http.createServer(async (req, res) => {
         const updated = await updateProfile(user.id, {
           displayName: body.displayName,
           goals: body.goals,
-          chesscomUsername: body.chesscomUsername
+          chesscomUsername: body.chesscomUsername,
         });
         return json(res, 200, { user: updated });
-      } catch (err) { return json(res, err.statusCode || 400, { error: err.message || 'Profile update failed' }); }
+      } catch (err) {
+        return json(res, err.statusCode || 400, { error: err.message || 'Profile update failed' });
+      }
     }
     if (url.pathname === '/api/account/chesscom' && req.method === 'POST') {
       try {
@@ -155,42 +198,84 @@ const server = http.createServer(async (req, res) => {
         const imported = await chessComImport(username);
         const updated = await updateProfile(user.id, { chesscomUsername: username });
         return json(res, 200, { user: updated, ...imported });
-      } catch (err) { return json(res, err.statusCode || 400, { error: err.message || 'Chess.com connection failed' }); }
+      } catch (err) {
+        return json(res, err.statusCode || 400, { error: err.message || 'Chess.com connection failed' });
+      }
     }
     if (url.pathname === '/api/chesscom') {
       const username = url.searchParams.get('username') || '';
-      try { return json(res, 200, await chessComImport(username)); }
-      catch (err) { return json(res, 400, { error: err.message || 'Import failed' }); }
+      try {
+        return json(res, 200, await chessComImport(username));
+      } catch (err) {
+        return json(res, 400, { error: err.message || 'Import failed' });
+      }
     }
 
-    if(url.pathname.startsWith('/api/')&&req.method==='POST'){
-      try{
-        const o=await readJson(req);
-        const send=x=>json(res,200,x);
-        switch(url.pathname){
-          case '/api/analyze-game':return send(await analyzeGame({pgn:o.pgn,username:o.username,color:o.color,rating:o.rating,offset:o.offset,chunk:!!o.chunk}));
-          case '/api/opponent-move':return send(await opponent(o));
-          case '/api/coach':return send(await teach(o));
-          case '/api/analyze-position':return send(await analyzeFen(o.fen,{depth:12,multiPv:3}));
+    if (url.pathname.startsWith('/api/') && req.method === 'POST') {
+      try {
+        const o = await readJson(req);
+        const send = (x) => json(res, 200, x);
+        switch (url.pathname) {
+          case '/api/analyze-game':
+            return send(
+              await analyzeGame({
+                pgn: o.pgn,
+                username: o.username,
+                color: o.color,
+                rating: o.rating,
+                offset: o.offset,
+                chunk: !!o.chunk,
+              }),
+            );
+          case '/api/opponent-move':
+            return send(await opponent(o));
+          case '/api/coach':
+            return send(await teach(o));
+          case '/api/analyze-position':
+            return send(await analyzeFen(o.fen, { depth: 12, multiPv: 3 }));
           case '/api/compare':
-          case '/api/coach-gate':{
-            if(['assessment','ask_only'].includes(o.mode)&&url.pathname==='/api/coach-gate')return send({shouldIntervene:false});
-            const d=await inspect({fen:o.fenBefore||o.fen,uci:o.lastMoveUci||o.uci,rating:o.rating,history:o.history,depth:url.pathname==='/api/compare'?14:11});
-            const shouldIntervene=!!d.playedMove&&!d.uncertain&&!d.practical.reasonable&&
-             ['mistake','blunder',...(o.mode==='guided'?['inaccuracy']:[])].includes(d.classification);
-            return send({decision:d,shouldIntervene,classification:d.classification,cpLoss:d.cpLoss,
-              hint:cue(d,o.rating>=1800),explanation:explain(d),
-              prompt:shouldIntervene?cue(d,o.rating>=1800):'This move is playable.'});
+          case '/api/coach-gate': {
+            if (['assessment', 'ask_only'].includes(o.mode) && url.pathname === '/api/coach-gate')
+              return send({ shouldIntervene: false });
+            const d = await inspect({
+              fen: o.fenBefore || o.fen,
+              uci: o.lastMoveUci || o.uci,
+              rating: o.rating,
+              history: o.history,
+              depth: url.pathname === '/api/compare' ? 14 : 11,
+            });
+            const shouldIntervene =
+              !!d.playedMove &&
+              !d.uncertain &&
+              !d.practical.reasonable &&
+              ['mistake', 'blunder', ...(o.mode === 'guided' ? ['inaccuracy'] : [])].includes(
+                d.classification,
+              );
+            return send({
+              decision: d,
+              shouldIntervene,
+              classification: d.classification,
+              cpLoss: d.cpLoss,
+              hint: cue(d, o.rating >= 1800),
+              explanation: explain(d),
+              prompt: shouldIntervene ? cue(d, o.rating >= 1800) : 'This move is playable.',
+            });
           }
         }
-      }catch(e){return json(res,422,{error:e.message})}
+      } catch (e) {
+        return json(res, 422, { error: e.message });
+      }
     }
-    if(url.pathname.startsWith('/api/'))return json(res,404,{error:'Unavailable'});
-    let filePath = url.pathname === '/' ? path.join(publicDir, 'index.html') : path.join(publicDir, url.pathname);
+    if (url.pathname.startsWith('/api/')) return json(res, 404, { error: 'Unavailable' });
+    let filePath =
+      url.pathname === '/' ? path.join(publicDir, 'index.html') : path.join(publicDir, url.pathname);
     if (!filePath.startsWith(publicDir)) return json(res, 403, { error: 'Forbidden' });
     try {
       const body = await fs.readFile(filePath);
-      res.writeHead(200, { 'content-type': mime[path.extname(filePath)] || 'application/octet-stream', 'cache-control': 'no-store' });
+      res.writeHead(200, {
+        'content-type': mime[path.extname(filePath)] || 'application/octet-stream',
+        'cache-control': 'no-store',
+      });
       res.end(body);
     } catch {
       const body = await fs.readFile(path.join(publicDir, 'index.html'));
@@ -213,12 +298,15 @@ async function startServer() {
   server.listen(port, '0.0.0.0', () => {
     console.log(`Chess Coach listening on ${port}`);
     analyzeFen('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', { depth: 6, multiPv: 1 })
-      .then(r=>{ready=!!r.bestmove; console.log('Stockfish ready',ready)})
-      .catch(err => console.error('Stockfish self-test failed:', err.message));
+      .then((r) => {
+        ready = !!r.bestmove;
+        console.log('Stockfish ready', ready);
+      })
+      .catch((err) => console.error('Stockfish self-test failed:', err.message));
   });
 }
 
-startServer().catch(err => {
+startServer().catch((err) => {
   console.error('Server startup failed:', err);
   process.exit(1);
 });

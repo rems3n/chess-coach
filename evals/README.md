@@ -1,103 +1,11 @@
-# Coach Evaluation Harness
+# Coaching checks
 
-This folder contains the regression suite for the chess coaching system.
+Run `npm run eval:coach` with Stockfish installed. The Railway cron uses this command. Its 20 scenarios check board grounding, challenged moves, legal continuations, clarification, silence and selected response assertions. The process exits nonzero on failure. Legacy judge flags have no effect. A passing run does not certify teaching quality.
 
-## Goals
+## Independent teaching review
 
-The harness measures whether the coach is:
+Before describing the coach as equivalent to a titled instructor, collect 50 anonymized, consented decisions with learner level, clock, side, position, question, expected reply, actual reply and the full engine evidence. Sample ten each from openings, tactical defense, calculation, quiet planning and endings. Include both colors, several strength bands, multiple sound moves, uncertain evaluations and positions where silence is preferable.
 
-- factually correct about the board
-- consistent with verified Stockfish analysis
-- careful about practical alternatives rather than treating every non-best move as a mistake
-- pedagogically useful for a 1200–1500 player building toward 1800
-- selective about when it intervenes
-- fast enough for an interactive coaching product
+Have a titled coach assess responses without seeing which system produced them. For each one, record factual accuracy, correct position, relevance, level, restraint, a useful follow-up and the first issue found. Reject any fabricated move or tactic. The proposed usefulness threshold is 45 of 50. Save disagreements and repeat failed cases after changes. Keep engine outages and skipped cases out of the denominator and report them separately.
 
-## Seed corpus
-
-`coach-cases.json` currently contains 20 seed scenarios covering:
-
-- candidate-move challenges
-- board-state factuality
-- prior-position / last-decision analysis
-- positional explanations
-- practical move judgment
-- unnecessary intervention
-- assessment / ask-only behavior
-- retries
-- ambiguous natural-language questions
-- avoiding invented tactics
-
-The corpus should grow continuously from real production failures. Any time the coach gives materially wrong chess advice, turn that interaction into a permanent eval case.
-
-## Running the harness
-
-Hard checks only:
-
-```bash
-OPENAI_API_KEY=... STOCKFISH_PATH=/usr/games/stockfish npm run eval:coach
-```
-
-Hard checks plus structured LLM judging:
-
-```bash
-OPENAI_API_KEY=... STOCKFISH_PATH=/usr/games/stockfish npm run eval:coach -- --judge
-```
-
-Run a single case:
-
-```bash
-npm run eval:coach -- --judge --case=opening-spanish-capture
-```
-
-Limit the run:
-
-```bash
-npm run eval:coach -- --judge --max=5
-```
-
-Reports are written to:
-
-- `evals/results/latest.json`
-- `evals/results/latest.md`
-
-## Grading
-
-Hard checks currently cover:
-
-- required silent behavior
-- no-pause requirements
-- presence of verified Stockfish packets
-- correct use of the last-decision position
-- candidate verification through either a verified MultiPV packet or the explicit candidate-verification tool
-- latency instrumentation
-
-The optional structured judge scores each response from 0–2 on:
-
-- board factuality
-- engine consistency
-- practical judgment
-- pedagogy
-- level appropriateness
-- intervention quality
-
-A response is marked as a major error for illegal-move claims, false tactical assertions, contradiction of verified engine data, or materially misleading chess advice.
-
-## Release target
-
-Before treating a coaching prompt/model change as an improvement, target:
-
-- **0 major chess errors**
-- board factuality average **>= 1.9 / 2**
-- engine consistency average **>= 1.9 / 2**
-- practical judgment average **>= 1.8 / 2**
-- pedagogy average **>= 1.7 / 2**
-- intervention quality average **>= 1.7 / 2**
-
-Latency should be tracked separately by interaction type rather than traded blindly against correctness.
-
-## Railway execution
-
-Coach evals run from the dedicated `coach-evals` Railway service. The service references the existing Railway `OPENAI_API_KEY`, uses the same repository and Stockfish-enabled runtime, and runs the full judged benchmark on a daily cron.
-
-No GitHub Actions secret is required.
+Compare play against Maia and limited Stockfish with the names hidden. Ask players to rate opponent realism and challenge. Track complete games and early resignations separately. Compare later unassisted games with a similar control and skill level before making improvement claims.

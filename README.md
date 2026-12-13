@@ -1,103 +1,28 @@
 # Chess Coach
 
-A personal AI chess coaching app focused on adaptive training, conversational game review, and context-aware live coaching.
-
-## Current build
-
-### Home and training
-- Light productivity-style application shell
-- Optional daily recommendations plus unrestricted self-serve navigation
-- Puzzles, Learn, Openings, Analyze, and Progress areas
-
-### Play with Coach
-- Legal-move chessboard
-- You play White against limited-strength Stockfish
-- Selectable opponent strength
-- Coach modes: Normal, Guided, Minimal, Assessment, Ask only
-- AI coach can decide whether to intervene or stay quiet
-- AI coach can pause the training game when a discussion is worth having
-- Text conversation is grounded in board state and engine evidence
-
-### Analyze
-- Chess.com public-game import by username
-- PGN upload and PGN paste
-- Game library and replay
-- Server-side Stockfish analysis of the student's moves
-- Critical-position identification and phase/error summaries
-- Contextual back-and-forth coach chat while reviewing any position
-
-### Progress
-- Aggregates evidence from analyzed games
-- Tracks blunders/mistakes, missed forcing opportunities, and phase-level centipawn loss
-- Current learning priorities become evidence-driven as games are analyzed
-
-## Architecture
-
-- `server.mjs` — Node HTTP app, Chess.com PubAPI, analysis/coach endpoints
-- `lib/stockfish.mjs` — UCI Stockfish process integration
-- `lib/game-analysis.mjs` — PGN analysis and structured move evidence
-- `lib/coach.mjs` — OpenAI Responses API coaching layer
-- `public/app.js` — client app, chess state, imports, training games, replay, coach UI
-- `public/styles.css` — light responsive design system
-- `coach-system-prompt.md` — coaching methodology and intervention policy
-- `PRODUCT.md` — product direction
-
-## Environment
-
-`OPENAI_API_KEY` is required for conversational AI coaching. Stockfish play and game analysis work without it.
-
-Optional:
-- `OPENAI_MODEL` — defaults to `gpt-5.6-terra`
-- `STOCKFISH_PATH` — defaults to `/usr/games/stockfish` in the Railway image
+The app teaches decision-making on a playable chessboard. Start at [Today](https://chess-coach-production-9d56.up.railway.app/#/home) or [set up the 1800 plan](https://chess-coach-production-9d56.up.railway.app/#/plan). The latter asks before setting estimates of 1200 blitz and 1500 rapid. Connected ratings take priority.
 
 ## Run locally
 
-The Railway Docker image installs Stockfish automatically.
+Use Node 22, npm and Stockfish. Set STOCKFISH_PATH to the executable when it is outside the standard search paths. Run `npm ci` then `npm start`. The server listens on port 3000 by default. The prestart step assembles browser assets from the locked dependencies. The Dockerfile builds the production engines including Maia. For local Maia play, point MAIA_DIR to a folder with lc0 and the three maia-N.pb.gz networks. Without those files the selector offers Stockfish opponents.
 
-```bash
-npm install
-npm start
-```
+Set DATABASE_URL to a PostgreSQL connection for accounts. The app initializes its account tables on startup. Guests can play and train locally without a database. Signed-in progress uses the existing user_state table. A device stores small profiles in local storage and larger ones in IndexedDB. Finish sync before changing devices. Concurrent edits are not merged.
 
-For local Stockfish features, install Stockfish and set `STOCKFISH_PATH` if it is not on your PATH.
+## Teaching and playing
 
-## Railway
+- chess.js validates legal moves, board history, promotion, PGN and game results. The match clock continues in the background. Practice can pause. Coaching and takebacks are suppressed during a match.
+- Stockfish runs in separate serialized lanes for play, live coaching and review. The server verifies lines against the actual position. Review processes up to six student decisions per request and persists the cursor. Keep the app open for the queue to advance. Reopening resumes queued work. Old reports need **Analyze all** before they count toward the new baseline.
+- Game analysis evaluates the played move even when it falls outside the leading variations. Scores are comparable from the same side. Forced mate is stored separately. Search depth and disagreement are recorded. Finite depth can still miss a resource. Puzzle and game ratings are separate scales.
+- The board coach handles structured chess questions, including candidates, pins, defenders, legal checks, previous decisions, mate and training focus. Explanations and audio use legal lines and board features. Legacy provider modules and prompts remain for reference. Neither the serving path nor the scheduled smoke suite requires an API key.
+- Progress separates rapid and blitz. Only completed, fully analyzed, unassisted games starting from the normal board contribute to the baseline. Observations are contextual, for example a miss while a piece was pinned does not prove the pin caused the error. A recurring label requires at least ten opportunities and misses across three games. The two most recent halves show descriptive rates, without a causal claim.
+- Today mixes personal examples with unfamiliar problems. Record your expected reply before revealing the continuation. Mark the cause if known. Two different games with the same self-reported cause can change the assignment. Retried and assisted attempts are separate from clean first attempts. Play out a position from either side to test conversion and defense.
 
-The project deploys automatically from `rems3n/chess-coach` `main`, uses Railway's injected `PORT`, and exposes `/health`.
+## Checks
 
+Run `npm test`, `npx playwright install chromium`, `npm run test:ui` and `npm run eval:coach`. Engine tests require installed engines. To enable the two-account regression, use an isolated disposable PostgreSQL database with COACH_LOCAL_DB_TEST=1. Never use production for that test. Read [the evaluation protocol](evals/README.md) for coverage and limitations.
 
-## Puzzle mastery and spaced repetition
+## Components and attribution
 
-Personal puzzle training is generated from critical positions in analyzed games.
-
-- Stable puzzle IDs tie review history to the original game position.
-- Every attempt records correctness, response time, hints used, streak, mastery, and next review time.
-- Missed puzzles return after 10 minutes.
-- Clean first-try solves expand review intervals from 1 day to 3, 7, 14, 30, 60, and 90 days.
-- Assisted solves receive shorter reinforcement intervals.
-- The For You queue prioritizes overdue and low-mastery positions, then new positions.
-- Filters support Due, New, Mastered, and All positions.
-- Sessions can be limited to 5, 10, 20, or all available positions.
-- Stockfish PVs turn suitable positions into short multi-move calculation drills.
-- AI puzzle coaching can be used conversationally; asking for help counts as assistance for mastery scheduling.
-- Puzzle mastery feeds the Home recommendation and My Chess progress views.
-
-For the personal MVP, mastery is persisted in browser localStorage under `cc_puzzle_mastery`. The data model is intentionally structured for a later move to Postgres/Supabase.
-
-
-## Opening Practice and repertoire mastery
-
-Opening Practice is derived from the user's imported and analyzed games rather than from an arbitrary premade repertoire.
-
-- Analyzed opening positions become recall drills.
-- Sound moves from the user's games reinforce the existing repertoire.
-- Meaningful opening mistakes are replaced with the engine-supported correction before becoming training material.
-- Separate White / Black / combined practice.
-- For You, Due, New, Mastered, and All queues use the same spaced-repetition engine as puzzles.
-- Sessions can be limited to 5, 10, 20, or all positions.
-- Every position tracks attempts, clean streak, mastery, hints, response time, and next review.
-- AI coaching is available inside a repertoire drill for move-order and strategic questions.
-- Opening mastery feeds Home recommendations, My Chess, and adaptive profile generation.
-- Opening Lab shows imported repertoire frequency, record, trainable positions, and correction count.
-
-For the personal MVP, opening mastery persists in browser localStorage under `cc_opening_mastery`.
+- [Stockfish](https://github.com/official-stockfish/Stockfish) via the Debian package, [LCZero](https://github.com/LeelaChessZero/lc0/tree/v0.30.0) and the [Maia project](https://github.com/CSSLab/maia-chess). Model names indicate the source cohort. No playing-strength equivalence is asserted.
+- The 1,312 included exercises come from the [Lichess CC0 puzzle database](https://database.lichess.org/#puzzles). Each stores the original puzzle ID, FEN, moves, rating and a selected theme. The first ply sets up the student's position. Solved problems link to the original.
+- [Chessground](https://github.com/lichess-org/chessground), [chess.js](https://github.com/jhlywa/chess.js), [Lucide](https://lucide.dev/), DM Sans and Fraunces via Fontsource. See the upstream projects and installed package notices for their licenses.
