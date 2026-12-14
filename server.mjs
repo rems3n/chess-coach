@@ -1,4 +1,6 @@
 import http from 'node:http';
+import { gzipSync } from 'node:zlib';
+import { landing } from './public/landing/live.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +16,7 @@ import {
   login,
   logout,
   currentUser,
+  hasSessionCookie,
   requireUser,
   getState,
   putState,
@@ -24,6 +27,51 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, 'public');
 const port = Number(process.env.PORT || 3000);
+
+// Generate the public, fully styled opening position once per process.
+// Hash routes are client-side, so the browser selects the initial view before paint.
+const readAsset = (name) => fs.readFile(path.join(publicDir, name), 'utf8');
+const [shell, pieceStyles, landingStyles] = await Promise.all([
+  readAsset('index.html'),
+  readAsset('vendor/assets/chessground.cburnett.css'),
+  readAsset('landing/live.css'),
+]);
+const template = `<style>${pieceStyles}
+${landingStyles}</style>
+  <div id="stage"><main class="coach">${landing()}</main></div>`;
+// Keep the guest headline and board in place even when fonts arrive late.
+async function inlineFont(name, weight, file) {
+  const bytes = await fs.readFile(path.join(publicDir, file));
+  const type = path.extname(file).slice(1);
+  return `@font-face{font-family:${name};font-weight:${weight};src:url(data:font/${type};base64,${bytes.toString('base64')})}`;
+}
+const firstPaintFonts = await Promise.all([
+  inlineFont('Display', '700', 'landing/oswald.woff'),
+  inlineFont('DM', '100 1000', 'vendor/dm-sans.woff2'),
+  inlineFont('Score', '400', 'landing/dm-mono.woff'),
+]);
+function pageVariant(guest) {
+  const body = Buffer.from(
+    shell
+      .replace('<!--LANDING-->', () => template)
+      .replace('<!--FIRST_PAINT_FONTS-->', guest ? '<style>' + firstPaintFonts.join('') + '</style>' : '')
+      .replace('data-guest="false"', 'data-guest="' + guest + '"'),
+  );
+  return { body, gzip: gzipSync(body) };
+}
+const guestPage = pageVariant(true);
+const sessionPage = pageVariant(false);
+function serveIndex(req, res) {
+  const page = hasSessionCookie(req) ? sessionPage : guestPage;
+  const gzip = (req.headers['accept-encoding'] || '').split(',').some((x) => x.trim() === 'gzip');
+  res.writeHead(200, {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'private, no-store',
+    vary: 'Cookie, Accept-Encoding',
+    ...(gzip ? { 'content-encoding': 'gzip' } : {}),
+  });
+  res.end(gzip ? page.gzip : page.body);
+}
 
 const json = (res, status, body) => {
   res.writeHead(status, {
@@ -269,8 +317,8 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (url.pathname.startsWith('/api/')) return json(res, 404, { error: 'Unavailable' });
-    let filePath =
-      url.pathname === '/' ? path.join(publicDir, 'index.html') : path.join(publicDir, url.pathname);
+    if (url.pathname === '/' || url.pathname === '/index.html') return serveIndex(req, res);
+    const filePath = path.join(publicDir, url.pathname);
     if (!filePath.startsWith(publicDir)) return json(res, 403, { error: 'Forbidden' });
     try {
       const body = await fs.readFile(filePath);
@@ -280,9 +328,7 @@ const server = http.createServer(async (req, res) => {
       });
       res.end(body);
     } catch {
-      const body = await fs.readFile(path.join(publicDir, 'index.html'));
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-      res.end(body);
+      return serveIndex(req, res);
     }
   } catch (err) {
     json(res, 500, { error: err.message || 'Server error' });

@@ -287,7 +287,7 @@ footer nav {
   z-index: -1;
 }
 .field:before {
-  background: url(grain.png);
+  background: url(/landing/grain.png);
   mix-blend-mode: soft-light;
   opacity: 0.115;
 }
@@ -477,7 +477,7 @@ footer nav {
   pointer-events: none;
   z-index: 4;
   inset: 0;
-  background: url(grain.png);
+  background: url(/landing/grain.png);
   mix-blend-mode: multiply;
   opacity: 0.07;
 }
@@ -672,7 +672,7 @@ footer nav {
 }
 .talkfoot {
   margin-top: 10px;
-  min-height: 39px;
+  min-height: 40px;
 }
 #tryNow {
   gap: 7px;

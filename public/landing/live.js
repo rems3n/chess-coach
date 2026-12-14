@@ -11,7 +11,7 @@ function nav(links, cta = 'Get started') {
 function footer() {
   return `<footer><div class="wrap">${brand}<nav>${external('play', 'Play as guest', '')}${external('login', 'Sign in', '')}${external('signup', 'Create account', '')}</nav></div></footer>`;
 }
-const landing = () => `
+export const landing = () => `
 <div class="field">
  ${nav(
    [
@@ -28,20 +28,20 @@ const landing = () => `
    <div class="invite">${signup('Start training free')}${jump('lesson', svg('circle-play') + 'Watch the lesson', 'watch')}</div>
    <small>No credit card required.</small>
   </div>
-  <section id="lesson" aria-label="Find the discovered check in a simulated game">
+  <section id="lesson" data-scene="8" aria-label="Find the discovered check in a simulated game">
    <div class="trainer">
     <div class="filmbar"><strong>Simulated game</strong>
-     <div><button id="pauseFilm"></button><button id="replayFilm" aria-label="Replay lesson" title="Replay lesson">${svg('rotate-ccw')}</button><button id="advance" aria-label="Next move" title="Next move">${svg('step-forward')}</button></div>
+     <div><button id="pauseFilm" aria-label="Play lesson">${svg('play')}</button><button id="replayFilm" aria-label="Replay lesson" title="Replay lesson">${svg('rotate-ccw')}</button><button id="advance" aria-label="Next move" title="Next move">${svg('step-forward')}</button></div>
     </div>
     <div class="track"></div><div class="desk">
-     <div class="sheetboard cg-wrap" id="picture" role="img" aria-label="Black to move"></div>
-     <div id="notes" aria-hidden="true"></div>
-     <div class="move"></div>
+     <div class="sheetboard cg-wrap" id="picture" role="img" aria-label="Black to move">${squares(frames[15])}</div>
+     <div id="notes" aria-hidden="true">${annot(8)}</div>
+     <div class="move"><span>White</span>${script[8][1]}</div>
     </div>
    </div>
    <div class="talk">
-    <div class="talktop"><b>Coach</b><strong class="verdict"></strong></div>
-    <p id="line" aria-live="polite"></p>
+    <div class="talktop"><b>Coach</b><strong class="verdict">${script[8][0]}</strong></div>
+    <p id="line" aria-live="polite">${script[8][2]}</p>
     <div class="talkfoot"><div id="answers"></div><button id="tryNow">Try the move</button>${jump('method', 'Full replay', 'allMoves')}</div>
    </div>
   </section>
@@ -56,11 +56,11 @@ const landing = () => `
  <div class="lessonbook">
   <div class="bookhead">Full game <span>Maia 1100 vs. Stockfish 1600</span></div>
   <div class="paperrow">
-   <div id="detailBoard" role="img" class="cg-wrap"></div>
+   <div id="detailBoard" role="img" class="cg-wrap">${squares()}<div class="arrows"></div></div>
    <div class="reading">
-    <h3 id="currentMove"></h3><small id="turn"></small>
-    <p id="reviewText" aria-live="polite"></p>
-    <div class="replaybuttons"><button id="backOne" aria-label="Previous game move">${svg('step-forward')}</button><button id="fullPlay"></button><button id="nextOne" aria-label="Next game move">${svg('step-forward')}</button></div>
+    <h3 id="currentMove">Starting position</h3><small id="turn">White to move</small>
+    <p id="reviewText" class="scoreSheet" aria-live="polite">${replayIntro}</p>
+    <div class="replaybuttons"><button id="backOne" aria-label="Previous game move">${svg('step-forward')}</button><button id="fullPlay">${svg('play')}Play</button><button id="nextOne" aria-label="Next game move">${svg('step-forward')}</button></div>
    </div>
   </div>
   <input id="seek" aria-label="Game position" type="range" min="0" step="1" value="0">
@@ -72,9 +72,9 @@ const landing = () => `
 <section id="control" class="pace"><div class="wrap">
  <div><div class="slug">Practice settings</div><h2>Choose when to get help.</h2><p>Move the slider. Get a tip after each move or wait for a blunder. Read the other tips after the game.</p></div>
  <div class="settingsPreview">
-  <div><label for="amount">Coach involvement</label><b id="level"></b></div>
-  <input type="range" min="0" max="4" id="amount" value="3"><p id="help"></p>
-  <div class="coachNote">${svg('messages-square')}<span id="example"></span></div>
+  <div><label for="amount">Coach involvement</label><b id="level">${values[3][0]}</b></div>
+  <input type="range" min="0" max="4" id="amount" value="3"><p id="help">${values[3][1]}</p>
+  <div class="coachNote">${svg('messages-square')}<span id="example">${example(values[3][2])}</span></div>
  </div>
 </div></section>
 <section class="lastPitch wrap"><h2>Play your first game.</h2><p>Create a free account to save your games, lessons and progress.</p>${signup('Create free account')}${external('play', 'Play as a guest', 'guest')}</section>
@@ -156,7 +156,7 @@ function squares(start = initial) {
         r = Math.floor(i / 8),
         file = 'hgfedcba'[f],
         rank = r + 1;
-      return `<div class="tile ${(f + r) % 2 ? 'dark' : ''}" data-sq="${file + rank}">${!f ? '<small>' + rank + '</small>' : ''}${r === 7 ? '<i>' + file + '</i>' : ''}</div>`;
+      return `<div class="tile ${(f + r) % 2 ? 'dark' : ''}${[start.move?.from, start.move?.to].includes(file + rank) ? ' lastSq' : ''}" data-sq="${file + rank}">${!f ? '<small>' + rank + '</small>' : ''}${r === 7 ? '<i>' + file + '</i>' : ''}</div>`;
     }).join('') +
     start.pieces
       .map(
@@ -231,6 +231,8 @@ export function annotatedGame() {
     '\n'
   );
 }
+const replayIntro = 'Play all 23 moves or jump to the blunder on move 8.';
+const example = (ply) => `<strong>${labelFor(ply)}</strong> ${notes[ply]}`;
 function setupExamples(root) {
   const $ = (s) => root.querySelector(s),
     range = $('#amount');
@@ -238,7 +240,7 @@ function setupExamples(root) {
     const [title, how, ply] = values[range.value];
     $('#level').textContent = title;
     $('#help').textContent = how;
-    $('#example').innerHTML = `<strong>${labelFor(ply)}</strong> ${notes[ply]}`;
+    $('#example').innerHTML = example(ply);
     range.setAttribute('aria-valuetext', title);
   };
   range.oninput();
@@ -247,7 +249,6 @@ function setupExamples(root) {
     seek = $('#seek'),
     back = $('#backOne'),
     next = $('#nextOne');
-  detail.innerHTML = squares() + '<div class="arrows"></div>';
   const pgn = URL.createObjectURL(new Blob([annotatedGame()], { type: 'application/x-chess-pgn' }));
   $('#pgn').href = pgn;
   let ply = 0,
@@ -270,7 +271,7 @@ function setupExamples(root) {
     if (notes[ply]) {
       box.innerHTML = '<b>Coach</b>' + notes[ply];
     } else if (!ply) {
-      box.textContent = 'Play all 23 moves or jump to the blunder on move 8.';
+      box.textContent = replayIntro;
     } else {
       const recent = [];
       for (let j = Math.max(1, Math.ceil(ply / 2) - 2); j <= Math.ceil(ply / 2); j++) {
@@ -347,7 +348,6 @@ function initLesson(root) {
     start = 0,
     raf = 0,
     closed = false;
-  board.innerHTML = squares(frames[14]);
   const label = (el, icon, name) => {
     el.innerHTML = svg(icon);
     el.setAttribute('aria-label', name);
@@ -386,7 +386,7 @@ function initLesson(root) {
     start = performance.now();
     raf = requestAnimationFrame(tick);
   }
-  function go(n) {
+  function go(n, firstPaint = false) {
     cancelAnimationFrame(raf);
     elapsed = 0;
     scene = n;
@@ -400,10 +400,10 @@ function initLesson(root) {
     const variation = [4, 5, 9, 10].includes(n);
     notation.innerHTML = reply ? `<span>${variation ? 'What if' : reply}</span>${move}` : move;
     $('#line').textContent = words;
-    $('#notes').innerHTML = annot(n);
+    if (!firstPaint) $('#notes').innerHTML = annot(n);
     board.setAttribute('aria-label', move + '. ' + words);
     draw(board, scenes[n]);
-    if (!reduce) {
+    if (!reduce && !firstPaint) {
       for (const el of [notation, lesson.querySelector('.talk')]) {
         el.getAnimations().forEach((a) => a.cancel());
         el.animate(
@@ -482,7 +482,7 @@ function initLesson(root) {
   const visibility = () => sync();
   document.addEventListener('visibilitychange', visibility);
   observer.observe(lesson);
-  go(8);
+  go(8, true);
   return () => {
     closed = true;
     cleanupReplay();
@@ -493,11 +493,7 @@ function initLesson(root) {
 }
 
 // Keep the demonstration independent of the player's board, clocks and session.
-export function mountLanding(host) {
-  const root = host.attachShadow({ mode: 'open' });
-  root.innerHTML = `<link rel="stylesheet" href="/vendor/assets/chessground.cburnett.css">
- <link rel="stylesheet" href="/landing/live.css">
- <div id="stage"><main class="coach">${landing()}</main></div>`;
+export function mountLanding(root) {
   root.querySelectorAll('[data-jump]').forEach((button) => {
     button.addEventListener('click', () => {
       root.getElementById(button.dataset.jump).scrollIntoView({

@@ -215,6 +215,8 @@ async function boot() {
     }
   } else if (!data) data = legacy();
   load(data || {});
+  // Neither the public page nor the account forms depend on puzzles or engine health.
+  if (!user && ['', '#/welcome', '#/login', '#/signup'].includes(location.hash)) navigate();
   await Promise.all([
     api('../health')
       .then((x) => (engine = x))
@@ -223,7 +225,7 @@ async function boot() {
       .then((xs) => (bank = xs.flat()))
       .catch(() => toast('Training positions unavailable. Reload to retry.')),
   ]);
-  navigate();
+  if (!['welcome', 'signup', 'login'].includes(route)) navigate();
   maybeReply();
   if (s.pending?.length) runJobs();
 }
@@ -240,6 +242,7 @@ function go(page) {
 }
 const scrollPositions = new Map();
 function navigate() {
+  const firstVisit = !route;
   if (route) scrollPositions.set(route, window.scrollY);
   route = location.hash.slice(2) || (user ? 'home' : 'welcome');
   if (user && ['signup', 'login', 'welcome'].includes(route)) {
@@ -264,6 +267,7 @@ function navigate() {
   mode = '';
   modal.close();
   render();
+  if (firstVisit && route === 'welcome') return;
   window.scrollTo(
     0,
     ['home', 'analyze', 'train', 'progress'].includes(route) ? scrollPositions.get(route) || 0 : 0,
@@ -388,25 +392,8 @@ function attempt(uci) {
   }
   onMove(moves[0]);
 }
-let disposeLanding;
-function showLanding() {
-  if (app.querySelector('#welcome')) return;
-  app.innerHTML = '<div id="welcome">Loading the lesson…</div>';
-  const host = $('#welcome');
-  import('./landing/live.js')
-    .then(({ mountLanding }) => {
-      if (host.isConnected) disposeLanding = mountLanding(host);
-    })
-    .catch(() => {
-      if (host.isConnected)
-        app.innerHTML = '<main class="entry"><a href="#/home">Open Chess Coach</a></main>';
-    });
-}
 function render() {
-  if (route !== 'welcome' && disposeLanding) {
-    disposeLanding();
-    disposeLanding = null;
-  }
+  if (route === 'welcome' && app.querySelector('coach-welcome')) return;
   const focus = document.activeElement?.id,
     caret = document.activeElement?.selectionStart;
   const drafts = {};
@@ -436,7 +423,10 @@ function render() {
     ground = null;
     bound = null;
   }
-  if (route === 'welcome') return showLanding();
+  if (route === 'welcome') {
+    app.replaceChildren(document.createElement('coach-welcome'));
+    return;
+  }
   if (route === 'signup' || route === 'login') {
     app.innerHTML = html;
     return;

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-guest="false">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -7,18 +7,103 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="theme-color" content="#113d35" />
+    <style>
+      body {
+        margin: 0;
+      }
+      html:has(#startup) {
+        background: #063f33;
+      }
+      #startup {
+        display: grid;
+        place-content: center;
+        min-height: 100dvh;
+        color: #dcfd64;
+        background: #063f33;
+      }
+      #startup svg {
+        width: 46px;
+        height: 46px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+      }
+    </style>
+    <script>
+      if (document.documentElement.dataset.guest === 'true' && !location.hash) {
+        for (const href of ['/landing/live.js', '/landing/simulation.js', '/vendor/chess.js']) {
+          const link = document.createElement('link');
+          link.rel = 'modulepreload';
+          link.href = href;
+          document.head.append(link);
+        }
+      }
+    </script>
     <link rel="icon" href="/vendor/knight.svg" />
     <link rel="manifest" href="/manifest.json" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Chess Coach</title>
-    <meta name="description" content="Play a practice game with live coaching. Spot missed threats, retry moves, and review your own games with Stockfish." />
+    <meta
+      name="description"
+      content="Play a practice game with live coaching. Spot missed threats, retry moves, and review your own games with Stockfish."
+    />
     <link rel="stylesheet" href="/vendor/assets/chessground.base.css" />
     <link rel="stylesheet" href="/vendor/assets/chessground.brown.css" />
     <link rel="stylesheet" href="/vendor/assets/chessground.cburnett.css" />
     <link rel="stylesheet" href="/styles.css" />
+    <!--FIRST_PAINT_FONTS-->
   </head>
   <body>
-    <div id="app"><main>Loading your board…</main></div>
+    <template id="landing-view"><!--LANDING--></template>
+    <template id="session-start">
+      <div id="startup" role="status" aria-label="Opening Chess Coach">
+        <svg aria-hidden="true"><use href="/landing/icons.svg#chess-knight" /></svg>
+      </div>
+    </template>
+    <div id="app"></div>
+    <script>
+      customElements.define(
+        'coach-welcome',
+        class extends HTMLElement {
+          connectedCallback() {
+            const root = this.shadowRoot || this.attachShadow({ mode: 'open' });
+            root.replaceChildren(document.getElementById('landing-view').content.cloneNode(true));
+            // Preserve an early tap on the lesson while its module is still loading.
+            let pending;
+            const remember = (event) => {
+              pending = event.target.closest('button');
+            };
+            root.addEventListener('click', remember);
+            import('/landing/live.js')
+              .then(({ mountLanding }) => {
+                if (!this.isConnected || this.dispose) return;
+                this.dispose = mountLanding(root);
+                pending?.click();
+              })
+              .catch(() => {
+                if (!this.isConnected) return;
+                const message = document.createElement('p');
+                message.textContent = 'The lesson could not load. ';
+                const retry = document.createElement('button');
+                retry.textContent = 'Retry';
+                retry.onclick = () => location.reload();
+                message.append(retry);
+                root.getElementById('lesson').replaceChildren(message);
+              })
+              .finally(() => root.removeEventListener('click', remember));
+          }
+          disconnectedCallback() {
+            this.dispose?.();
+            this.dispose = null;
+          }
+        },
+      );
+      if (document.documentElement.dataset.guest === 'true' && !location.hash) {
+        document.getElementById('app').append(document.createElement('coach-welcome'));
+      } else {
+        document.getElementById('app').append(document.getElementById('session-start').content);
+      }
+    </script>
     <dialog></dialog>
     <div role="status" id="toast"></div>
     <script type="module" src="/app.js"></script>
