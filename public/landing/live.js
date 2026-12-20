@@ -9,7 +9,7 @@ function nav(links, cta = 'Get started') {
   return `<div id="top" class="bar wrap">${brand}<nav>${links.map(([id, t]) => jump(id, t)).join('')}</nav><div>${external('login', 'Sign in', 'signin')}${signup(cta)}</div></div>`;
 }
 function footer() {
-  return `<footer><div class="wrap">${brand}<nav>${external('play', 'Play as guest', '')}${external('login', 'Sign in', '')}${external('signup', 'Create account', '')}</nav></div></footer>`;
+  return `<footer><div class="wrap">${brand}<nav>${external('plans','Plans','')}${external('terms','Terms & privacy','')}${external('play', 'Play as guest', '')}${external('login', 'Sign in', '')}${external('signup', 'Create account', '')}</nav></div></footer>`;
 }
 export const landing = () => `
 <div class="field">
@@ -23,10 +23,12 @@ export const landing = () => `
  )}
  <section class="cover wrap">
   <div class="pitch">
-   <h1>Learn chess<br><em>as you play.</em></h1>
-   <p>If you miss a threat, your coach shows it on the board. Take back your move and try again.</p>
-   <div class="invite">${signup('Start training free')}${jump('lesson', svg('circle-play') + 'Watch the lesson', 'watch')}</div>
-   <small>No credit card required.</small>
+   <h1>Find out why<br><em>you’re stuck.</em></h1>
+   <p>See a decision from your own games. Learn what you missed and try it again under the clock.</p>
+   <form id="diagnose"><input aria-label="Chess.com username" placeholder="Chess.com username" autocomplete="off" autocapitalize="none" spellcheck="false" required minlength="2" maxlength="50"><button class="cta" type="submit">Analyze for free</button></form>
+   <small>No account required. Uses your public games.</small>
+   <div class="invite">${external('signup','Start training free','')}${jump('lesson', svg('circle-play') + 'Watch the lesson', 'watch')}</div>
+
   </div>
   <section id="lesson" data-scene="8" aria-label="Find the discovered check in a simulated game">
    <div class="trainer">
@@ -77,6 +79,7 @@ export const landing = () => `
   <div class="coachNote">${svg('messages-square')}<span id="example">${example(values[3][2])}</span></div>
  </div>
 </div></section>
+<section class="howGrid wrap"><article><small>01 / REVIEW</small><h3>Spot the pattern</h3><p>Review your rapid and blitz games separately. Find the decisions that cost you the most.</p></article><article><small>02 / PRACTICE</small><h3>Replay under pressure</h3><p>Start a few moves earlier. Play without hints and see how your opponent responds.</p></article><article><small>03 / PROGRESS</small><h3>Check your next games</h3><p>Compare your decisions before and after practice in rated games at the same time control.</p></article></section>
 <section class="lastPitch wrap"><h2>Play your first game.</h2><p>Create a free account to save your games, lessons and progress.</p>${signup('Create free account')}${external('play', 'Play as a guest', 'guest')}</section>
 ${footer()}`;
 

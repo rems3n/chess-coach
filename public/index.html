@@ -68,10 +68,17 @@
           connectedCallback() {
             const root = this.shadowRoot || this.attachShadow({ mode: 'open' });
             root.replaceChildren(document.getElementById('landing-view').content.cloneNode(true));
+            root.getElementById('diagnose').onsubmit=(event)=>{
+              event.preventDefault()
+              const value=event.target.querySelector('input').value.trim()
+              if(!value)return
+              sessionStorage.setItem('assessmentName',value)
+              location.hash='/assessment'
+            }
             // Preserve an early tap on the lesson while its module is still loading.
             let pending;
             const remember = (event) => {
-              pending = event.target.closest('button');
+              if (!event.target.closest('form')) pending = event.target.closest('button');
             };
             root.addEventListener('click', remember);
             import('/landing/live.js')

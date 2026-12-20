@@ -1,3 +1,7 @@
+import { setupJobs, startWorker, saveSnapshot } from './lib/jobs.mjs';
+import { setupAccounts, membership } from './lib/membership.mjs';
+import { personalTip } from './lib/personal.mjs';
+import { endpoints, limited } from './lib/api-v1.mjs';
 import http from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { landing } from './public/landing/live.js';
@@ -19,7 +23,6 @@ import {
   hasSessionCookie,
   requireUser,
   getState,
-  putState,
   updateProfile,
   clearSessionCookie,
 } from './lib/auth.mjs';
@@ -77,7 +80,7 @@ const json = (res, status, body) => {
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
-    'access-control-allow-origin': '*',
+    'x-content-type-options': 'nosniff',
   });
   res.end(JSON.stringify(body));
 };
@@ -114,7 +117,7 @@ async function chessComImport(username) {
   const selected = archives.slice(-3).reverse();
   const games = [];
   for (const archive of selected) {
-    const r = await fetch(archive, { headers });
+    const r = await fetch(archive, { headers, signal: AbortSignal.timeout(12000) });
     if (!r.ok) continue;
     const data = await r.json();
     for (const g of (data.games || []).slice().reverse()) {
@@ -158,11 +161,33 @@ let ready = false;
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    if (url.pathname.startsWith('/api/')) {
+      if (req.headers['sec-fetch-site'] === 'cross-site' && req.method !== 'GET')
+        return json(res, 403, { error: 'Open the app to continue.' });
+      if (limited(req, url.pathname))
+        return json(res, 429, { error: 'Too many requests. Retry in one minute.' });
+      if (url.pathname.startsWith('/api/v1/')) {
+        const path = url.pathname.slice(8);
+        try {
+          return json(res, 200, await endpoints(req, res, path, readJson, chessComImport));
+        } catch (err) {
+          if (path === 'debrief')
+            return json(res, 422, { error: 'Cannot verify this line. Check your move or retry.' });
+          if (path === 'diagnostic')
+            return json(res, 422, { error: 'Check your Chess.com username or try again later.' });
+          if (!err.statusCode) console.error('API error', path, err.name);
+          return json(res, err.statusCode || 500, {
+            error: err.statusCode ? err.message : 'Service unavailable. Please retry.',
+          });
+        }
+      }
+    }
     if (url.pathname === '/health')
       return json(res, 200, {
         ok: true,
         service: 'chess-coach',
-        version: 3,
+        version: 4,
+        api: 1,
         maia: maiaReady(),
         engine: ready,
       });
@@ -209,7 +234,11 @@ const server = http.createServer(async (req, res) => {
       try {
         const user = await requireUser(req);
         const row = await getState(user.id);
-        return json(res, 200, { state: row.state || {}, updated_at: row.updated_at || null });
+        return json(res, 200, {
+          revision: row.revision,
+          state: row.state || {},
+          updated_at: row.updated_at || null,
+        });
       } catch (err) {
         return json(res, err.statusCode || 500, { error: err.message || 'State lookup failed' });
       }
@@ -220,8 +249,9 @@ const server = http.createServer(async (req, res) => {
         const body = await readJson(req, 24_000_000);
         if (body.userId && body.userId !== user.id)
           return json(res, 409, { error: 'Account changed. Reload before syncing.' });
-        const row = await putState(user.id, body.state || {});
-        return json(res, 200, { ok: true, updated_at: row.updated_at });
+        const { access } = await membership(user.id);
+        const row = await saveSnapshot(user.id, body.state || {}, body.revision, access);
+        return json(res, 200, { ok: true, revision: row.revision, updated_at: row.updated_at });
       } catch (err) {
         return json(res, err.statusCode || 500, { error: err.message || 'State save failed' });
       }
@@ -306,9 +336,11 @@ const server = http.createServer(async (req, res) => {
               hint,
               explanation: explain(d),
               prompt:
-                error || !d.playedMove || (!d.uncertain && d.classification === 'mistake')
-                  ? hint
-                  : moveTip(d),
+                o.student || d.uncertain
+                  ? personalTip(d, o.student, error)
+                  : error || !d.playedMove || (!d.uncertain && d.classification === 'mistake')
+                    ? hint
+                    : moveTip(d),
             });
           }
         }
@@ -338,6 +370,9 @@ const server = http.createServer(async (req, res) => {
 async function startServer() {
   if (process.env.DATABASE_URL) {
     await initDb();
+    await setupJobs();
+    await setupAccounts();
+    startWorker();
     console.log('Account database ready');
   } else {
     console.warn('DATABASE_URL not configured; account features disabled');
