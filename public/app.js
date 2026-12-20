@@ -1,3 +1,6 @@
+import { studio } from './studio.js';
+import { memberUI } from './member-ui.js';
+import { program, startLesson } from './program.js';
 import { levels, levelFor, scheduled, question } from './coaching.js';
 import { loadCache, writeCache, forgetCache } from './storage.js';
 import { foundations, syllabus, instruction } from './course.js';
@@ -66,7 +69,7 @@ async function api(url, data, method = data ? 'POST' : 'GET', signal = AbortSign
     signal,
   });
   const out = await res.json();
-  if (!res.ok) throw Error(out.error || 'Please try again.');
+  if (!res.ok) throw Object.assign(Error(out.error || 'Please try again.'), { status: res.status });
   return out;
 }
 const read = (key, fallback) => {
@@ -97,6 +100,52 @@ let user = null,
   syncTimer,
   writing = Promise.resolve(),
   epoch = 0;
+let member = { access: false },
+  revision,
+  conflict = false,
+  queued = false;
+const track = (name) => api('v1/activity', { name }).catch(() => {});
+const shared = {
+  state: () => ({ s, prof, route, user, engine, member, access: member.access }),
+  api,
+  act,
+  link,
+  esc,
+  go,
+  render,
+  board,
+  save,
+  toast,
+  track,
+  select,
+  openReview,
+  dialog,
+  sync,
+  forget: async () => {
+    clearTimeout(syncTimer);
+    stopJobs = true;
+    await forgetCache(key());
+    user = null;
+    s = null;
+  },
+};
+const lab = studio(shared);
+const accountUI = memberUI(shared);
+function currentMode() {
+  return s.settings.adaptive && member.access && s.settings.coachMode !== 'ask_only'
+    ? program(s, prof).mode
+    : s.settings.coachMode || 'normal';
+}
+function student() {
+  const { focus, rating, skill, reason } = program(s, prof);
+  return {
+    focus,
+    rating,
+    skill,
+    reason,
+    seconds: live.control === '0' ? null : Math.ceil(left(live.side) / 1000),
+  };
+}
 const noAccount = {
   track: 'rapid',
   rapid: 0,
@@ -143,17 +192,28 @@ function save() {
   }
 }
 function sync() {
-  if (!user) return;
+  if (!user || conflict) return false;
   const id = user.id,
     payload = structuredClone(persistent());
   writing = writing
     .then(async () => {
-      if (user?.id === id) {
-        await api('account/state', { userId: id, state: payload }, 'PUT');
+      if (user?.id === id && !conflict) {
+        const result = await api('account/state', { userId: id, state: payload, revision }, 'PUT');
+        revision = result.revision;
         return true;
       }
     })
-    .catch(() => {
+    .catch((err) => {
+      if (err.status === 409) {
+        conflict = true;
+        dialog(
+          'Another device saved your progress',
+          '<p>Cloud sync has paused. Download your local changes before reloading the latest cloud copy.</p>' +
+            act('localExport', 'Download local changes', 'outline') +
+            act('reloadCloud', 'Reload cloud copy', 'primary'),
+        );
+        return false;
+      }
       toast('Saved locally. Cloud sync unavailable.');
       return false;
     });
@@ -164,6 +224,11 @@ function load(state) {
   if (s.settings.coachMode === 'guided') {
     s.settings.coachMode = 'normal';
     s.settings.pauseOnError = true;
+  }
+  if (s.pending?.length) {
+    s.pending = s.pending.filter((id) =>
+      s.games.some((g) => g.id === id && g.pgn && !complete(g) && ['white', 'black'].includes(g.color)),
+    );
   }
   if (user && !state.goal) s.goal = user.goals?.next || s.goal;
   live = s.live || newGame({ elo: s.settings.opponentElo || 1450 });
@@ -198,11 +263,17 @@ async function boot() {
     return;
   }
   user = me.user;
+  member = await api('v1/membership').catch(() => ({ access: false, unavailable: true }));
+  track(user ? 'return' : 'visit');
+  if (location.hash === '#/assessment' && !sessionStorage.getItem('assessmentName'))
+    location.hash = '/welcome';
+
   let data = await loadCache(key()).catch(() => read(key(), null));
   if (user) {
     if (!localStorage.getItem('coach3:guest')) localStorage.setItem('coach3:guest', '{}');
     try {
       const cloud = await api('account/state');
+      revision = cloud.revision;
       if (
         cloud.state &&
         Object.keys(cloud.state).length &&
@@ -215,6 +286,15 @@ async function boot() {
     }
   } else if (!data) data = legacy();
   load(data || {});
+  if (
+    user &&
+    s.autoSync &&
+    !s.pending?.length &&
+    now() - (s.lastAuto || 0) > 3600000 &&
+    user.chesscom_username &&
+    member.access
+  )
+    refreshGames().catch(() => toast('Automatic import unavailable. Use Sync latest games.'));
   // Neither the public page nor the account forms depend on puzzles or engine health.
   if (!user && ['', '#/welcome', '#/login', '#/signup'].includes(location.hash)) navigate();
   await Promise.all([
@@ -245,6 +325,8 @@ function navigate() {
   const firstVisit = !route;
   if (route) scrollPositions.set(route, window.scrollY);
   route = location.hash.slice(2) || (user ? 'home' : 'welcome');
+  if (route.startsWith('reset/')) route = 'reset';
+  if (route === 'plans') track('plans');
   if (user && ['signup', 'login', 'welcome'].includes(route)) {
     route = 'home';
     history.replaceState(null, '', '#/home');
@@ -258,6 +340,7 @@ function navigate() {
     return;
   }
   if (route === 'play') maybeReply();
+  if (route === 'analyze' && s.pending?.length && !job && !stopJobs) runJobs();
   if (route === 'review' && !rv) route = 'analyze';
   if (route === 'puzzles' || route === 'opening-practice') {
     if (!session || session.opening !== (route === 'opening-practice'))
@@ -279,7 +362,7 @@ window.addEventListener('hashchange', () => {
 const current = () =>
   route === 'review'
     ? 'analyze'
-    : ['puzzles', 'opening-practice', 'openings'].includes(route)
+    : ['puzzles', 'opening-practice', 'openings', 'simulator', 'decision', 'retry'].includes(route)
       ? 'train'
       : route;
 function frame(html) {
@@ -401,8 +484,21 @@ function render() {
     if (e.id && e.id !== 'reflection') drafts[e.id] = e.value;
   view = null;
   prof = profile(s);
+  if (member.access) {
+    const focus = program(s, prof).focus;
+    prof.focus = focus;
+    prof.focusRow = prof.rows.find((r) => r.id === focus);
+  }
   const html = (
     {
+      assessment: lab.assessment,
+      decision: lab.decision,
+      simulator: lab.simulator,
+      retry: lab.retry,
+      plans: accountUI.plans,
+      terms: accountUI.terms,
+      forgot: accountUI.recovery,
+      reset: accountUI.recovery,
       welcome: () => '',
       signup: () => entry(true),
       login: () => entry(false),
@@ -429,6 +525,7 @@ function render() {
   }
   if (route === 'signup' || route === 'login') {
     app.innerHTML = html;
+    if (route === 'signup' && s.fromAssessment && $('#merge')) $('#merge').checked = true;
     return;
   }
   app.innerHTML = frame(html);
@@ -474,14 +571,18 @@ function home() {
           : r
             ? 'Start with a practice set at your level. Import games for a personal diagnosis.'
             : 'Try a short set of positions or import your games for a personal lesson.';
+  const example = prof.focusRow?.misses.find(({ g, m }) => !s.notes[g.id + '-' + (m.ply - 1)]?.reviewedAt);
+  const useLesson = !!(member.access && example?.m.playedUci && !cont);
   const row = cont ? session.items[session.i] : queue(s, bank, prof.focus, 'mix', 1)[0];
-  const preview = row ? new Chess(row.fen) : new Chess();
+  const preview = useLesson ? new Chess(example.m.fen) : row ? new Chess(row.fen) : new Chess();
   return `<section class="welcome row"><div><div class="overline">${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div><h1>${user?.display_name ? 'Welcome, ' + esc(user.display_name.split(' ')[0]) : 'Your training'}</h1></div>${trackPicker()}</section>
  <section class="hero"><div><div class="overline">${icon('target')} ${g ? 'Today’s focus' : 'Training session'}</div><h2>${title}</h2><p>${why}</p>
  ${cont ? `<p>Position ${session.i + 1} of ${session.items.length}</p>` : minutes()}
- <div class="line">${act(cont ? 'resume' : 'today', cont ? 'Resume training' : 'Start training', 'gold', 'play')}${link('analyze', 'Import games', 'glass', 'import')}</div></div>
- <div class="preview" aria-hidden="true">${board('preview', preview, preview.turn(), null, [], row?.last)}</div></section>
+ <div class="line">${act(cont ? 'resume' : useLesson ? 'predict:' + s.games.indexOf(example.g) + ':' + example.m.ply : 'today', cont ? 'Resume training' : useLesson ? 'Start my lesson' : 'Start training', 'gold', 'play')}${link('analyze', 'Import games', 'glass', 'import')}</div></div>
+ <div class="preview" aria-hidden="true">${board('preview', preview, preview.turn(), null, [], useLesson ? undefined : row?.last)}</div></section>
  <section class="stats">${stat(cap(s.track) + ' rating', r ? fmt(r) : 'Set level', s.track === 'rapid' ? '10 min and longer' : '3 and 5 min', 'go:profile')}${stat('Target', fmt(s.goal), r ? Math.max(0, s.goal - r) + ' points to goal' : 'Set in profile', 'go:profile')}${stat('Reviews due', due(), due() + ' due for review', 'due')}</section>
+ ${job ? `<section class="connect row"><small>${s.pending.length} reviews pending · ${user && queued ? 'Analyzing in the background' : 'Check review status'}</small>${link('analyze', 'Review queue', 'text')}</section>` : ''}
+ ${g || s.attempts.length ? accountUI.panel() : ''}
  ${r ? roadmap() : `<div class="line">${act('intro', 'Learn the rules', 'outline', 'book-open')}${act('preset', 'Set up my 1800 plan', 'outline', 'target')}</div>`}
  <div class="row"><h2>Practice options</h2>${link('train', 'All training', 'text', 'chevron-right')}</div>
  <div class="cards">${tile('go:play', 'swords', live.moves.length && !live.result ? 'Resume game' : 'Play a game', 'Practice with feedback or play a timed match.')}${tile('go:analyze', 'scan-eye', 'Review decisions', g ? g + ' complete ' + s.track + ' games' : 'Connect Chess.com or paste a PGN.')}${tile('go:openings', 'book-open', 'Opening Lab', 'Practice your own lines from both sides.')}</div>
@@ -723,13 +824,14 @@ function setup(fen) {
   };
 }
 function involvement() {
-  const level = levelFor(s.settings.coachMode),
+  const level = levelFor(currentMode()),
     index = levels.indexOf(level),
     muted = s.settings.coachMode === 'ask_only',
     title = muted ? 'On request' : level.label;
   return `<div class="involvement">
     <div class="row"><label for="involvement">Coach involvement</label><b id="intensity">${title}</b></div>
     <input type="range" id="involvement" min="0" max="${levels.length - 1}" step="1" value="${index}" aria-valuetext="${title}" aria-describedby="frequency" ${muted ? 'disabled' : ''}>
+    ${member.access ? `<label class="check"><input id="adaptive" type="checkbox" ${s.settings.adaptive ? 'checked' : ''} ${muted ? 'disabled' : ''}> Adaptive · ${esc(topics[program(s, prof).focus][0])}</label>` : ''}
     <small id="frequency">${muted ? 'Turn off “Only when asked” in Settings to adjust.' : frequency(level)}</small>
   </div>`;
 }
@@ -1009,7 +1111,7 @@ async function playerMove(m) {
       changedMove: m.lan !== original.originalMoveUci,
       at: now(),
     });
-  const mode = live.type === 'match' ? 'assessment' : s.settings.coachMode || 'normal',
+  const mode = live.type === 'match' ? 'assessment' : currentMode(),
     ply = history.moves.length,
     note = live.coaching?.[ply],
     guided = !!s.settings.pauseOnError && !['assessment', 'ask_only'].includes(mode),
@@ -1031,6 +1133,7 @@ async function playerMove(m) {
       lastMoveSan: m.san,
       mode,
       rating: prof.currentRating || 1500,
+      student: member.access ? student() : undefined,
       retryContext: original,
     });
     // An undo followed by the same move must not inherit an earlier request.
@@ -1038,7 +1141,7 @@ async function playerMove(m) {
     const error = r.errorMove ?? (r.shouldIntervene && ['mistake', 'blunder'].includes(r.classification));
     if (r.prompt) note.text = r.prompt;
     if (!r.decision?.uncertain) note.classification = r.classification;
-    if (live.moves.length > ply + 2 || mode !== (s.settings.coachMode || 'normal')) {
+    if (live.moves.length > ply + 2 || mode !== currentMode()) {
       note.shown = false;
       return;
     }
@@ -1090,6 +1193,7 @@ function undo() {
 function status(g) {
   const a = g.analysis;
   if (g.error) return 'Retry analysis';
+  if (g.queueStatus && !complete(g)) return g.queueStatus;
   if (!a) return 'Awaiting review';
   if (a.version !== 3) return 'Recheck full game';
   return (a.complete ? 'Reviewed · ' : 'Analyzing · ') + a.analyzedMoves + '/' + a.total;
@@ -1107,16 +1211,26 @@ function analyze() {
   return `<div class="row"><h1>Game review</h1>${act('import', 'Import PGN', 'primary', 'import')}</div>
  <section class="connect row"><div>${icon('scan-eye')}<b>${username ? 'Chess.com connected' : 'Chess.com games'}</b><small>${username ? esc(username) : 'Import completed games by username.'}</small></div>${act('connect', username ? 'Sync latest games' : 'Connect Chess.com', 'outline', 'refresh-cw')}</section>
  <div class="row"><h2>Games · ${s.games.length}</h2><div class="line">${s.games.length ? act('export', 'Export', 'text') : ''}${remaining ? act(job ? 'stop' : 'batch', job ? 'Pause queue' : 'Analyze all · ' + remaining, 'outline') : ''}</div></div>
- ${job ? `<p>${s.pending.length} queued · Review continues while you train.</p>` : ''}
+ ${job ? `<p>${s.pending.length} queued · ${user && member.access ? (queued ? 'Server is analyzing. You can close this tab.' : 'Saving your queue. Keep this tab open until sync finishes.') : 'Keep this tab open. Analysis resumes when you return.'}</p>` : ''}
  <div class="card gameList">${s.games.length ? s.games.map(gameRow).join('') : `<div class="empty"><h2>Start with a game</h2><p>Import one of your games or try a seven-move example. Sample games stay separate from your ratings.</p>${act('sample', 'Review sample', 'outline', 'play')}</div>`}</div>`;
 }
 function enqueue(games) {
   s.pending = [
-    ...new Set([...(s.pending || []), ...games.filter((g) => g.pgn && !complete(g)).map((g) => g.id)]),
+    ...new Set([
+      ...(s.pending || []),
+      ...games.filter((g) => g.pgn && ['white', 'black'].includes(g.color) && !complete(g)).map((g) => g.id),
+    ]),
   ];
   save();
   stopJobs = false;
-  runJobs();
+  queued = false;
+  if (job && user && member.access) {
+    clearTimeout(syncTimer);
+    sync().then((ok) => {
+      queued = !!ok;
+      redrawJob();
+    });
+  } else runJobs();
 }
 function redrawJob() {
   if (route === 'review' && rv && rv.branch.length) return;
@@ -1134,8 +1248,71 @@ function redrawJob() {
     }
   }
 }
+async function refreshGames() {
+  const data = await api('account/chesscom', { username: user.chesscom_username });
+  s.lastAuto = now();
+  s.chessStats = data.stats;
+  const fresh = data.games
+    .filter((g) => g.rated && ['rapid', 'blitz'].includes(g.timeClass) && !s.games.some((x) => x.id === g.id))
+    .slice(0, 15);
+  if (fresh.length) {
+    s.games.unshift(...fresh);
+    enqueue(fresh);
+    redrawJob();
+  } else save();
+}
+async function backgroundJobs() {
+  const ver = epoch;
+  job = true;
+  try {
+    clearTimeout(syncTimer);
+    if (!(await sync())) return;
+    queued = true;
+    redrawJob();
+    while (s?.pending?.length && !stopJobs && ver === epoch && !conflict) {
+      const data = await api('v1/jobs');
+      if (!s || stopJobs || ver !== epoch) break;
+      let finished = false;
+      for (const row of data.jobs) {
+        const g = s.games.find((g) => g.id === row.id && g.color === row.color);
+        if (!g || !s.pending.includes(row.id)) continue;
+        if (row.analysis || row.failed) {
+          delete g.queueStatus;
+          if (row.failed) g.error = 'Review failed after three tries. Retry analysis.';
+          else {
+            delete g.error;
+            g.analysis = row.analysis;
+          }
+          s.pending = s.pending.filter((id) => id !== row.id);
+          finished = true;
+        } else
+          g.queueStatus = row.tries
+            ? 'Retrying…'
+            : row.done
+              ? 'Analyzing · ' + row.done + '/' + row.total
+              : 'Queued';
+      }
+      if (finished) save();
+      if (finished && route === 'home' && !modal.open) render();
+      redrawJob();
+      if (s.pending.length) await new Promise((resolve) => setTimeout(resolve, 3500));
+    }
+  } catch {
+    toast('Unable to refresh reviews. Reopen Review to check progress.');
+  } finally {
+    job = false;
+    queued = false;
+    redrawJob();
+    if (s && route === 'home' && !modal.open) render();
+  }
+}
 async function runJobs() {
   if (job) return;
+  if (user && member.unavailable) {
+    toast('Server review is unavailable. Reopen the app to sync.');
+    return;
+  }
+  if (user && member.access) return backgroundJobs();
   job = true;
   const ver = epoch;
   while (s.pending?.length && !stopJobs && ver === epoch) {
@@ -1355,6 +1532,7 @@ function review() {
  ${g.error ? `<div class="cue">${esc(g.error)}</div>` : ''}
  ${first && ply === 0 && first.ply !== 1 ? act('ply:' + (first.ply - 1), 'Review key decision', 'primary', 'target') : ''}
  ${savedTips(g)}
+ ${m?.playedUci && !branch.length ? act('predict:' + s.games.indexOf(g) + ':' + m.ply, 'Predict their reply', 'outline') : ''}
  ${rv.feedback ? `<div class="cue">${esc(rv.feedback)}</div>` : ''}
  ${
    m
@@ -1440,7 +1618,7 @@ function account() {
  <label class="check"><input type="checkbox" id="merge"> Copy guest games into this account</label><div class="line"><button class="primary">Sign in</button><button value="register" class="outline">Create account</button></div></form>`
      : `<div class="card stack"><label>Display name<input id="displayName" value="${esc(user.display_name)}"></label><small>${esc(user.email)}</small>${act('sync', 'Sync progress', 'outline')}</div>`
  }
- </div></div></section>`;
+ </div></div>${accountUI.profile()}</section>`;
 }
 function entry(create) {
   return `<main class="entry">
@@ -1455,6 +1633,8 @@ function entry(create) {
    <button class="primary" value="${create ? 'register' : 'login'}">${create ? 'Create free account' : 'Sign in'}</button>
    <p>${create ? 'Already have an account? <a href="#/login">Sign in</a>' : 'New to Chess Coach? <a href="#/signup">Create a free account</a>'}</p>
   </form>
+  ${create ? '' : '<a href="#/forgot">Forgot password?</a>'}
+  <a href="#/terms">Terms & privacy</a>
   <a href="#/play">Play as a guest</a>
  </main>`;
 }
@@ -1469,18 +1649,42 @@ async function auth(e) {
       password: $('#authPassword').value,
     },
   );
+  if (route === 'signup') track('signup');
   if (merge) {
-    const existing = (await api('account/state')).state || {};
+    const cloud = await api('account/state');
+    const existing = cloud.state || {};
     const games = existing.games || [];
     existing.savedAt = now();
     existing.games = [...games, ...old.filter((g) => !games.some((x) => x.id === g.id))];
-    await api('account/state', { state: existing, userId: u.id }, 'PUT');
+    if (s.fromAssessment) {
+      existing.notes = { ...s.notes, ...existing.notes };
+      existing.track ??= s.track;
+      existing.username ??= s.username;
+      existing.chessStats ??= s.chessStats;
+      existing.pending = [
+        ...new Set([
+          ...(existing.pending || []),
+          ...old
+            .filter(
+              (g) =>
+                !complete(g) &&
+                g.pgn &&
+                ['black', 'white'].includes(g.color) &&
+                !games.some((x) => x.id === g.id && complete(x)),
+            )
+            .map((g) => g.id),
+        ]),
+      ];
+      if (!u.chesscom_username) await api('account/profile', { chesscomUsername: s.username }, 'PATCH');
+    }
+    await api('account/state', { state: existing, userId: u.id, revision: cloud.revision }, 'PUT');
   }
   location.reload();
 }
 
 function train() {
   return `<div class="row"><h1>Training</h1>${minutes()}</div>
+ <section class="connect row"><div><b>Game simulator</b><small>Four decisions under the clock. No hints.</small></div>${act('simulate', 'Play simulation', 'primary')}</section>
  <section class="connect row"><div><div class="overline">${prof.level}</div><h2>${focusName()}</h2><p>${topics[prof.focus][1]}</p></div>${act('today', 'Start session', 'primary', 'play')}</section>
  <div class="row"><h2>Your positions</h2>${link('openings', 'Opening Lab', 'text', 'book-open')}</div>
  <div class="cards">${tile('begin:all', 'puzzle', 'Game puzzles', personal(s).length + ' positions from review')}${tile('due', 'refresh-cw', 'Spaced review', due() + ' due for review')}${tile('positionTest', 'swords', 'Position practice', 'Play against Stockfish from a FEN.')}</div>
@@ -1593,7 +1797,7 @@ function exercise() {
     return (
       top +
       filters +
-      `<div class="card empty"><h2>${q.done ? 'Session complete' : 'No positions in this set'}</h2><p>${q.done ? q.scores.filter((x) => x.clean).length + ' of ' + q.scores.length + ' correct without help. ' + topics[q.topic][1] : 'Import a game or choose a lesson to start practicing.'}</p><div class="line">${act('study:' + q.topic, 'Practice new positions', 'primary')}${link(q.done ? 'progress' : 'analyze', q.done ? 'See progress' : 'Import games', 'outline')}</div></div>`
+      `<div class="card empty"><h2>${q.done ? 'Session complete' : 'No positions in this set'}</h2><p>${q.done ? q.scores.filter((x) => x.clean).length + ' of ' + q.scores.length + ' correct without help. ' + topics[q.topic][1] : 'Import a game or choose a lesson to start practicing.'}</p><div class="line">${q.done && prof.games.length && member.access && !op ? act('simulate', 'Play a simulation', 'primary') : act('study:' + q.topic, 'Practice new positions', 'primary')}${link(q.done ? 'progress' : 'analyze', q.done ? 'See progress' : 'Import games', 'outline')}</div></div>`
     );
   const b = drillBoard(),
     root = new Chess(p.fen),
@@ -1650,6 +1854,10 @@ function record(correct, feedback, result) {
   }
   if (!q.retry) {
     q.scores.push(event);
+    if (!q.opening) {
+      startLesson(s, event.topic);
+      track('practice');
+    }
     s.attempts.push(event);
     s.attempts = s.attempts.slice(-2000);
     mem[p.id] = recordMasteryAttempt(prior || emptyMastery(p.id), {
@@ -1738,6 +1946,7 @@ function progress() {
     tests = s.attempts.filter((x) => x.fresh && x.track === s.track),
     recent = tests.slice(-20);
   return `<div class="row"><h1>Progress</h1>${trackPicker()}</div>
+ ${accountUI.panel(true)}
  <section class="stats">${stat('Current ' + s.track, r ? fmt(r) : 'Set level', 'Goal ' + fmt(s.goal), 'go:profile')}${stat('Games studied', prof.games.length, 'Unassisted · last 50', 'go:analyze')}${stat('Unseen positions', recent.filter((x) => x.clean).length + ' / ' + recent.length, 'First try, no hints', 'go:train')}</section>
  <div class="connect row"><div><div class="overline">${prof.repeated?.cause === prof.focus ? 'Your observations' : prof.focusRow?.confirmed ? 'Recurring pattern' : s.focus[s.track] ? 'Chosen focus' : 'Starting focus'}</div><h2>${focusName()}</h2><p>${topics[prof.focus][1]}</p></div>${act('today', 'Train now', 'primary', 'play')}</div>
  <div class="row"><h2>Decisions by skill</h2>${select('focus', [['', 'Automatic'], ...Object.entries(topics).map(([k, v]) => [k, v[0]])], s.focus[s.track])}</div>
@@ -1779,7 +1988,22 @@ function progress() {
 async function click(code) {
   const [a, k, v] = code.split(':');
   if (modal.open) modal.close();
+  if ((await lab.action(a, k, v)) || (await accountUI.action(a, k, v))) return;
   switch (a) {
+    case 'localExport': {
+      const el = document.createElement('a');
+      el.href = URL.createObjectURL(new Blob([JSON.stringify(persistent())], { type: 'application/json' }));
+      el.download = 'Chess-Coach-local.json';
+      el.click();
+      setTimeout(() => URL.revokeObjectURL(el.href), 1500);
+      return;
+    }
+    case 'reloadCloud':
+      clearTimeout(syncTimer);
+      await forgetCache(key());
+      s = null;
+      location.reload();
+      return;
     case 'go':
       return go(k);
     case 'close':
@@ -1796,6 +2020,11 @@ async function click(code) {
       return go(session.opening ? 'opening-practice' : 'puzzles');
     case 'begin':
       return begin(k);
+    case 'lessonDrills': {
+      const topic = Object.hasOwn(topics, k) ? k : prof.focus;
+      const items = queue(s, bank, topic, 'study', s.minutes === 5 ? 2 : s.minutes === 15 ? 4 : 8);
+      return begin('study', topic, true, items);
+    }
     case 'study':
       return begin('study', k);
     case 'intro':
@@ -1981,6 +2210,14 @@ async function click(code) {
     case 'stop':
       stopJobs = true;
       s.pending = [];
+      for (const g of s.games) delete g.queueStatus;
+      if (user && member.access) {
+        save();
+        clearTimeout(syncTimer);
+        await sync();
+        render();
+        return;
+      }
       break;
     case 'analyze':
       if (!['white', 'black'].includes(rv.g.color))
@@ -2070,6 +2307,7 @@ async function click(code) {
     case 'connect':
       return connect();
     case 'disconnect':
+      s.autoSync = false;
       if (user) user = (await api('account/profile', { chesscomUsername: null }, 'PATCH')).user;
       s.username = '';
       s.chessStats = null;
@@ -2154,7 +2392,15 @@ document.addEventListener('click', (e) => {
 app.addEventListener('input', (e) => {
   if (e.target.id === 'involvement') {
     const level = levels[+e.target.value];
-    if (s.settings.coachMode === level.mode) return;
+    if (s.settings.adaptive) {
+      s.settings.adaptive = false;
+      if ($('#adaptive')) $('#adaptive').checked = false;
+    }
+    if (s.settings.coachMode === level.mode) {
+      save();
+      render();
+      return;
+    }
     s.settings.coachMode = level.mode;
     $('#intensity').textContent = level.label;
     $('#frequency').textContent = frequency(level);
@@ -2168,7 +2414,12 @@ app.addEventListener('input', (e) => {
 });
 app.addEventListener('change', (e) => {
   const { id, value, checked } = e.target;
-  if (id === 'takebackToggle') s.settings.allowTakebacks = checked;
+  if (id === 'adaptive') s.settings.adaptive = checked;
+  else if (id === 'autoSync') s.autoSync = checked;
+  else if (id === 'whyDecision') {
+    const d = s.decision;
+    (s.notes[d.id + '-' + (d.ply - 1)] ??= {}).cause = value;
+  } else if (id === 'takebackToggle') s.settings.allowTakebacks = checked;
   else if (id === 'pauseOnError') s.settings.pauseOnError = checked;
   else if (id === 'onlyAsked') {
     if (checked) {
@@ -2201,8 +2452,12 @@ document.addEventListener('visibilitychange', () => {
   } else tick();
 });
 window.addEventListener('online', () => {
-  if (s) sync();
+  if (s) {
+    sync();
+    if (s.pending?.length && !job) runJobs();
+  }
 });
+window.addEventListener('error', () => track('error'));
 boot().catch((e) => {
   app.innerHTML =
     '<main><p>' + esc(e.message) + '</p><button onclick=\"location.reload()\">Retry</button></main>';

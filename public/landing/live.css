@@ -1365,3 +1365,16 @@ footer nav {
     width: max-content;
   }
 }
+
+#diagnose{display:flex;gap:8px;max-width:454px;background:#fff;border-radius:14px;padding:6px;margin:0 0 15px;align-items:stretch}
+#diagnose input{min-width:0;flex:1;color:#163d32;background:#fff;border:0;padding:8px;border-radius:8px;font:500 16px DM,sans-serif}
+#diagnose .cta{white-space:nowrap;padding:13px 17px;font-size:16px;border-radius:10px}
+.pitch .invite a{font-size:15px;text-underline-offset:4px;text-decoration:underline}
+.pitch .invite{margin-top:18px}
+.howGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;padding-block:60px}
+.howGrid article{border-top:1px solid currentColor;padding:18px 0}
+.howGrid small{font:15px Score,monospace}
+.howGrid h3{font-size:clamp(20px,2cqw,28px);line-height:1.2;margin:20px 0 10px}
+@container(max-width:800px){#diagnose{margin-inline:auto}.howGrid{grid-template-columns:1fr;gap:5px;padding-block:25px}}
+@container(max-width:500px){#diagnose{gap:2px}#diagnose .cta{padding:12px 9px;font-size:14px}#diagnose input{padding:6px}.coach .pitch h1{font-size:12.8cqw}.pitch .invite a,.pitch .watch{font-size:14px}}
+@container(max-width:355px){#diagnose{flex-direction:column}}

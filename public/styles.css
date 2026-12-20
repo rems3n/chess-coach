@@ -375,7 +375,8 @@ header {
   border-color: transparent;
 }
 .glass,
-.minutes {
+.minutes {color:var(--ink);margin-top:0;background:white}
+.hero .minutes {
   color: white;
   background: #ffffff08;
   border-color: #ffffff38;
@@ -386,8 +387,10 @@ header {
 }
 .minutes {
   display: inline-flex;
-  margin-top: 22px;
 }
+.hero .minutes{margin-top:22px}
+.row>.minutes{border:1px solid var(--rule)}
+.row>.minutes button.on{background:var(--mint)}
 .minutes button.on {
   background: #f5f8ec;
   color: var(--deep);
@@ -1331,4 +1334,33 @@ dialog .cue {
 }
 .entry small {
   font-weight: 400;
+}
+
+.focusPanel {width:min(100%,700px);margin:3vh auto;}
+.phaseTrack{display:flex;gap:5px}
+.phaseTrack i{height:6px;flex:1;background:var(--rule);border-radius:5px}
+.phaseTrack .filled{background:var(--leaf)}
+.assignment{display:grid;width:100%;text-align:left;align-items:center;grid-template-columns:32px 1fr 16px;gap:12px;border:none;border-top:1px solid var(--rule);border-radius:0;padding:14px 2px;background:transparent}
+.assignment span:first-child{font:600 14px DM;color:var(--leaf);border-radius:50%;background:var(--mint);line-height:32px;text-align:center}
+.assignment small,.transfer small{display:block;color:var(--muted)}
+.assignment:hover{background:var(--paper)}
+.transfer{border-top:1px solid var(--rule);padding:14px 0}
+.metric{gap:12px;font-size:14px;padding-block:5px}
+.metric b{font-variant-numeric:tabular-nums;white-space:nowrap}
+#simClock{font-variant-numeric:tabular-nums;background:var(--deep);padding:6px 14px;border-radius:10px;color:white;font-size:22px}
+.simGrid .boardCard{max-width:min(100%,calc(100dvh - 200px))}
+.accountPage>.card{margin-top:16px}
+.stack>label input[type=text]{width:100%}
+@media(max-width:760px){
+ .assignment{min-height:66px}
+ .simGrid{grid-template-columns:minmax(0,1fr);gap:12px}
+ .simGrid .boardCard{max-width:min(100%,max(285px,54dvh))}
+ .simGrid section{padding:15px}
+ .simGrid .stack{gap:10px}
+ .transfer .row span,.metric span{flex:1}
+ .card h2{overflow-wrap:anywhere}
+}
+@media(max-height:520px) and (orientation:landscape) and (min-width:650px){
+ .simGrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .simGrid .boardCard{max-width:calc(100dvh - 70px)}
 }

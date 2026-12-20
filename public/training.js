@@ -142,7 +142,9 @@ const rules = {
   opening: (m) => m.phase === 'opening',
   strategy: (m) => m.phase === 'middlegame' && !m.inCheck && !m.forcingOpportunity,
   conversion: (m) => m.bestScore?.type === 'cp' && m.bestScore.value >= 180 && m.bestScore.value < 700,
-  time: (m) => m.clock != null && m.clock < 30,
+  time: (m) => m.clockBefore != null && m.clockBefore < 30,
+  calculation: (m) => m.playedLineSan?.length >= 3 && /[+#x]/.test(m.playedLineSan[1]),
+  basics: (m) => m.inCheck || m.features?.exposed?.length,
 };
 export const issue = (m) =>
   m.features?.doubleAttack?.length
