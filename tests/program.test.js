@@ -94,3 +94,22 @@ test('Unknown clock uses a labeled fallback, never a later clock', () => {
 test('Disagreement never receives an unqualified verdict', () => {
   assert.match(personalTip({ uncertain: true }, { focus: 'calculation' }, true), /disagree/);
 });
+
+test('Review excerpt checks the reply and discovered check on the actual board', async (t) => {
+  const { existsSync } = await import('node:fs');
+  if (!existsSync(process.env.STOCKFISH_PATH || '/usr/games/stockfish')) return t.skip('Requires Stockfish');
+  const { preview, debrief } = await import('../lib/personal.mjs');
+  const { closePool } = await import('../lib/stockfish.mjs');
+  t.after(closePool);
+  const sample = await preview([
+    { id: 'test', pgn: '1. f3 e5 2. g4 Qh4# 0-1', color: 'white', rating: 1400 },
+  ]);
+  assert.equal(sample.ply, 3);
+  assert.equal(sample.review, true);
+  const { moves } = await import('../public/landing/simulation.js');
+  const b = new Chess();
+  for (const san of moves.slice(0, 15)) b.move(san);
+  const d = await debrief({ fen: b.fen(), move: 'f6g4', prediction: 'd5d6', rating: 1500 });
+  assert.equal(d.reply, 'd6+');
+  assert.match(d.consequence, /uncovers check from the bishop on c4 and attacks the bishop on e7/);
+});

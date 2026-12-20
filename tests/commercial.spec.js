@@ -88,6 +88,11 @@ test('A queued account review finishes without the page and the result starts a 
     .toBe(true);
   expect(done.analysis.moves[1].clockBefore).toBe(585);
   expect(done.analysis.moves[1].classification).toBe('blunder');
+  const plan = await (await req.get('/api/v1/program')).json();
+  expect(plan.track).toBe('rapid');
+  expect(plan.evidence.some((x) => x.bad === 1)).toBe(true);
+  const sim = await (await req.post('/api/v1/simulation', { data: {} })).json();
+  expect(sim.scenario.gameId).toBe(game.id);
   const p = await context.newPage();
   await p.goto('/#/analyze');
   await expect(p.getByText('Reviewed · 2/2')).toBeVisible();
