@@ -1,3 +1,4 @@
+import { courses, prepare, themeLabels, weekly, moveFeedback } from './study.js';
 import { levels, levelFor, scheduled, question } from './coaching.js';
 import { loadCache, writeCache, forgetCache } from './storage.js';
 import { foundations, syllabus, instruction } from './course.js';
@@ -112,6 +113,8 @@ const noAccount = {
   minutes: 15,
   settings: {},
   plan: [],
+  studies: {},
+  savedSets: {},
   threads: {},
   bookmarks: [],
   training: {},
@@ -169,6 +172,9 @@ function load(state) {
   live = s.live || newGame({ elo: s.settings.opponentElo || 1450 });
   session = s.session || null;
   if (session) session.loading = false;
+  for (const q of [session, ...Object.values(s.savedSets)]) {
+    if (q?.chat) q.chat = q.chat.filter((msg) => !msg.pending);
+  }
   rv = null;
   if (s.review) {
     const g = s.games.find((g) => g.id === s.review.id);
@@ -243,6 +249,7 @@ function go(page) {
 const scrollPositions = new Map();
 function navigate() {
   const firstVisit = !route;
+  const previous = route;
   if (route) scrollPositions.set(route, window.scrollY);
   route = location.hash.slice(2) || (user ? 'home' : 'welcome');
   if (user && ['signup', 'login', 'welcome'].includes(route)) {
@@ -250,6 +257,7 @@ function navigate() {
     history.replaceState(null, '', '#/home');
   }
   if (route === 'learn') route = 'train';
+  if (route === 'plan' && (user || prof.currentRating)) route = 'train';
   if (route === 'plan') {
     route = 'home';
     history.replaceState(null, '', '#/home');
@@ -260,8 +268,11 @@ function navigate() {
   if (route === 'play') maybeReply();
   if (route === 'review' && !rv) route = 'analyze';
   if (route === 'puzzles' || route === 'opening-practice') {
-    if (!session || session.opening !== (route === 'opening-practice'))
-      begin(route === 'puzzles' ? 'mix' : 'opening', prof.focus, false);
+    if (!session || session.track !== s.track || session.opening !== (route === 'opening-practice')) {
+      const prior = savedSet(route === 'puzzles' ? 'mix' : 'repertoire');
+      if (prior) activate(prior, false);
+      else begin(route === 'puzzles' ? 'mix' : 'opening', prof.focus, false);
+    }
   }
   flipped = false;
   mode = '';
@@ -270,7 +281,10 @@ function navigate() {
   if (firstVisit && route === 'welcome') return;
   window.scrollTo(
     0,
-    ['home', 'analyze', 'train', 'progress'].includes(route) ? scrollPositions.get(route) || 0 : 0,
+    ['analyze', 'home', 'progress'].includes(route) ||
+      (['opening-practice', 'puzzles'].includes(previous) && categories.some(([k]) => k === route))
+      ? scrollPositions.get(route) || 0
+      : 0,
   );
 }
 window.addEventListener('hashchange', () => {
@@ -279,11 +293,15 @@ window.addEventListener('hashchange', () => {
 const current = () =>
   route === 'review'
     ? 'analyze'
-    : ['puzzles', 'opening-practice', 'openings'].includes(route)
+    : ['puzzles', 'opening-practice', 'openings', 'lessons', 'tactics', 'endgames'].includes(route)
       ? 'train'
       : route;
 function frame(html) {
-  const tabs = nav.map(([id, t, i]) => link(id, t, current() === id ? 'active' : '', i)).join('');
+  const tabs = nav
+    .map(([id, t, i]) =>
+      act('go:' + id, t, current() === id ? 'active' : '', i, current() === id ? 'aria-current="page"' : ''),
+    )
+    .join('');
   const name = user?.display_name || user?.email || 'Guest';
   return `<div class="shell"><aside class="rail"><div class="brand">${icon('chess-knight')} Chess Coach</div><nav>${tabs}</nav>
  <div class="asideFoot">${link('profile', esc(name), '', 'circle-user-round')}<small>${user ? 'Personal workspace' : 'Local progress'}</small></div></aside>
@@ -394,6 +412,8 @@ function attempt(uci) {
 }
 function render() {
   if (route === 'welcome' && app.querySelector('coach-welcome')) return;
+  const section = categories.find((x) => x[0] === route) || nav.find((x) => x[0] === route);
+  document.title = (section?.[1] || (inExercise() ? setName(session) : cap(route))) + ' · Chess Coach';
   const focus = document.activeElement?.id,
     caret = document.activeElement?.selectionStart;
   const drafts = {};
@@ -414,6 +434,9 @@ function render() {
       train,
       progress,
       openings,
+      endgames,
+      lessons,
+      tactics,
       puzzles: exercise,
       'opening-practice': exercise,
     }[route] || home
@@ -444,68 +467,131 @@ function render() {
     if (e && caret != null) e.setSelectionRange(caret, caret);
   }
   const feed = $('.feed');
-  if (feed) feed.scrollTop = feed.scrollHeight;
+  if (feed) {
+    feed.scrollTop = feed.scrollHeight;
+    if (inExercise() && matchMedia('(max-width:740px)').matches && session.chat?.length > 1) {
+      const edge = $('.mobile').getBoundingClientRect().top;
+      const bottom = feed.getBoundingClientRect().bottom;
+      if (edge > 0 && bottom > edge) window.scrollBy(0, bottom - edge + 8);
+    }
+  }
 }
 const trackPicker = () =>
-  `<div class="seg">${['rapid', 'blitz'].map((k) => act('track:' + k, cap(k), s.track === k ? 'on' : '')).join('')}</div>`;
+  `<div class="seg">${['rapid', 'blitz'].map((k) => act('track:' + k, cap(k), s.track === k ? 'on' : '', '', 'aria-pressed="' + (s.track === k) + '"')).join('')}</div>`;
 const focusName = () => topics[prof.focus][0];
 const due = () =>
   [...Object.values(s.puzzleMastery), ...Object.values(s.openingMastery)].filter(
     (x) => masteryStatus(x) === 'due',
   ).length;
 const minutes = () =>
-  `<div class="seg minutes">${[5, 15, 30].map((n) => act('time:' + n, n + ' min', s.minutes === n ? 'on' : '')).join('')}</div>`;
+  `<div class="seg minutes">${[5, 15, 30].map((n) => act('time:' + n, n + ' min', s.minutes === n ? 'on' : '', '', 'aria-pressed="' + (s.minutes === n) + '"')).join('')}</div>`;
+const categories = [
+  ['train', 'My plan'],
+  ['openings', 'Openings'],
+  ['endgames', 'Endgames'],
+  ['tactics', 'Puzzles'],
+  ['lessons', 'Lessons'],
+];
+function studyNav() {
+  return (
+    '<nav class="studyNav" aria-label="Training sections">' +
+    categories
+      .map(
+        ([id, label]) =>
+          '<a href="#/' + id + '"' + (route === id ? ' aria-current="page"' : '') + '>' + label + '</a>',
+      )
+      .join('') +
+    '</nav>'
+  );
+}
+function nextGoal(r) {
+  return !r
+    ? 'Set your rating'
+    : r >= s.goal
+      ? 'Goal reached'
+      : 'Next milestone ' + fmt(Math.min(s.goal, 100 * (Math.floor(r / 100) + 1)));
+}
+function ratingSource() {
+  if (s.chessStats?.['chess_' + s.track]?.last?.rating) return 'Chess.com';
+  if (s.games.some((g) => g.timeClass === s.track && g.rating && !g.local)) return 'Imported game';
+  return prof.currentRating ? 'Your estimate' : 'Add an estimate';
+}
+const stats = () => {
+  const r = prof.currentRating;
+  return (
+    '<section class="stats">' +
+    stat(cap(s.track) + ' rating', r ? fmt(r) : 'Set level', ratingSource(), 'go:profile') +
+    stat('Goal', fmt(s.goal), nextGoal(r), 'go:profile') +
+    stat('Reviews due', due(), due() ? due() + ' due for review' : 'All caught up', 'due') +
+    '</section>'
+  );
+};
+function weeklyPlan() {
+  const w = weekly(s, prof.games);
+  const meter = (name, value, goal, action, label) =>
+    `<div class="weekItem"><div class="row"><b>${name}</b><strong>${value} / ${goal}</strong></div>
+    <progress value="${Math.min(value, goal)}" max="${goal}" aria-label="${name}"></progress>
+    ${act(action, label, 'text', 'arrow-right')}</div>`;
+  return `<section class="card week"><div class="row"><h2>Last 7 days</h2>${link('progress', 'See progress', 'text', 'chart-no-axes-combined')}</div>
+    <div class="columns">${meter('Practice days', w.days, w.daysGoal, 'go:tactics', 'Choose puzzles')}
+    ${meter('Unassisted games', w.games, w.gamesGoal, 'assessment', 'Play ' + (s.track === 'rapid' ? '10 min' : '5 min'))}</div>
+    <p class="fine">Complete a puzzle or lesson to count a day. Games count after analysis in ${s.track}, without coaching or takebacks.</p></section>`;
+}
+function planDescription() {
+  const focus = prof.focusRow;
+  if (s.focus[s.track]) return 'You chose this focus for ' + s.track + '.';
+  if (prof.repeated?.cause === prof.focus) return 'You marked this in at least two ' + s.track + ' games.';
+  if (focus?.confirmed)
+    return (
+      focus.misses.length +
+      ' misses in ' +
+      focus.count +
+      ' decisions across ' +
+      focus.distinct +
+      ' games with misses.'
+    );
+  return prof.currentRating
+    ? 'Based on your ' + s.track + ' rating. Reviewed games can change this suggestion.'
+    : 'Start here or set your rating in Profile to adjust the difficulty.';
+}
+function planCard(preview = false) {
+  const q = savedSet('mix'),
+    topic = q?.topic || prof.focus;
+  const row = preview && (q ? q.items[q.i] : planItems(topic, 1)[0]);
+  const b = row && new Chess(row.fen);
+  if (b && q) for (const u of q.path) b.move(u);
+  return `<section class="hero planHero ${b ? '' : 'noPreview'}"><div>
+    <div class="overline">${icon('target')} ${q ? 'In progress' : 'Coach’s pick'} · ${cap(s.track)}</div>
+    <h2>${topics[topic][0]}</h2>
+    <p>${q ? 'Position ' + (q.i + 1) + ' of ' + q.items.length + ' · ' + (q.topic === 'opening' ? q.scores.filter((x) => x.correct).length + ' lines practiced' : q.scores.filter((x) => x.clean).length + ' correct on the first try') : planDescription()}</p>
+    ${q ? `<progress aria-label="Positions finished" value="${q.i + Number(!!q.result)}" max="${q.items.length}"></progress>` : minutes()}
+    <div class="line">${act(q ? 'resume:mix' : 'today', q ? 'Resume training' : 'Start training', 'gold', 'play')}
+    ${preview ? link('train', 'My plan', 'glass', 'list-checks') : act('editFocus', 'Change focus', 'glass', 'settings-2')}</div></div>
+    ${b ? `<div class="preview" aria-hidden="true">${board('preview', b, new Chess(row.fen).turn(), null, [], q?.path.at(-1) || row.last)}</div>` : ''}</section>`;
+}
+function shortcuts() {
+  return `<section class="stack"><div class="row"><h2>Choose what to study</h2>${link('lessons', 'All lessons', 'text', 'chevron-right')}</div>
+  <div class="cards">${tile('go:openings', 'book-open', 'Openings', 'Learn a line as White or Black.')}
+  ${tile('go:endgames', 'flag', 'Endgames', 'Practice mates, pawns and rooks.')}
+  ${tile('go:tactics', 'puzzle', 'Puzzles', 'Choose a theme or revisit a mistake.')}</div></section>`;
+}
 function home() {
-  const r = prof.currentRating,
-    g = prof.games.length,
-    focus = prof.focusRow,
-    cont = session && session.track === s.track && !session.done && session.items.length;
-  const title = cont ? 'Continue your session' : g || r ? focusName() : 'Find your starting level';
-  const why = cont
-    ? 'Pick up where you left off. ' + topics[session.topic][1]
-    : prof.repeated && prof.repeated.cause === prof.focus
-      ? 'In multiple ' +
-        s.track +
-        ' games, your own notes flagged this skill. Revisit the decisions, then solve a new position.'
-      : focus?.confirmed
-        ? `${focus.misses.length} misses in ${focus.count} comparable decisions across ${prof.games.length} ${s.track} games.`
-        : g
-          ? 'Review a decision from your games, then test it in another position.'
-          : r
-            ? 'Start with a practice set at your level. Import games for a personal diagnosis.'
-            : 'Try a short set of positions or import your games for a personal lesson.';
-  const row = cont ? session.items[session.i] : queue(s, bank, prof.focus, 'mix', 1)[0];
-  const preview = row ? new Chess(row.fen) : new Chess();
   return `<section class="welcome row"><div><div class="overline">${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div><h1>${user?.display_name ? 'Welcome, ' + esc(user.display_name.split(' ')[0]) : 'Your training'}</h1></div>${trackPicker()}</section>
- <section class="hero"><div><div class="overline">${icon('target')} ${g ? 'Today’s focus' : 'Training session'}</div><h2>${title}</h2><p>${why}</p>
- ${cont ? `<p>Position ${session.i + 1} of ${session.items.length}</p>` : minutes()}
- <div class="line">${act(cont ? 'resume' : 'today', cont ? 'Resume training' : 'Start training', 'gold', 'play')}${link('analyze', 'Import games', 'glass', 'import')}</div></div>
- <div class="preview" aria-hidden="true">${board('preview', preview, preview.turn(), null, [], row?.last)}</div></section>
- <section class="stats">${stat(cap(s.track) + ' rating', r ? fmt(r) : 'Set level', s.track === 'rapid' ? '10 min and longer' : '3 and 5 min', 'go:profile')}${stat('Target', fmt(s.goal), r ? Math.max(0, s.goal - r) + ' points to goal' : 'Set in profile', 'go:profile')}${stat('Reviews due', due(), due() + ' due for review', 'due')}</section>
- ${r ? roadmap() : `<div class="line">${act('intro', 'Learn the rules', 'outline', 'book-open')}${act('preset', 'Set up my 1800 plan', 'outline', 'target')}</div>`}
- <div class="row"><h2>Practice options</h2>${link('train', 'All training', 'text', 'chevron-right')}</div>
- <div class="cards">${tile('go:play', 'swords', live.moves.length && !live.result ? 'Resume game' : 'Play a game', 'Practice with feedback or play a timed match.')}${tile('go:analyze', 'scan-eye', 'Review decisions', g ? g + ' complete ' + s.track + ' games' : 'Connect Chess.com or paste a PGN.')}${tile('go:openings', 'book-open', 'Opening Lab', 'Practice your own lines from both sides.')}</div>
- ${!r ? link('profile', 'Set my training ratings', 'outline', 'settings-2') : ''}`;
+  ${planCard(true)}${resumes()}${shortcuts()}${stats()}
+  <div class="line">${link('analyze', 'Import games', 'outline', 'import')}${!prof.currentRating ? act('intro', 'Learn the rules', 'outline', 'book-open') + act('preset', 'Set up my 1800 plan', 'outline', 'target') : ''}</div>`;
 }
-function roadmap() {
-  const [name, description, skills] = syllabus(prof.currentRating);
-  const rapid = s.track === 'rapid',
-    target = rapid ? '10+0' : '5+0';
-  const week = now() - 7 * 86400000;
-  const sessions = new Set(
-    s.attempts.filter((x) => x.track === s.track && x.at >= week).map((x) => new Date(x.at).toDateString()),
-  ).size;
-  const games = prof.games.filter((g) => g.endTime * 1000 >= week);
-  const last = prof.games[0],
-    example = prof.focusRow?.misses[0] || prof.repeated;
-  const goal = Math.min(s.goal, 100 * (Math.floor(prof.currentRating / 100) + 1));
-  return `<section class="card stack path"><div class="row"><div class="overline">${cap(s.track)} · ${s.goal > prof.currentRating ? 'Next milestone ' + fmt(goal) : 'Maintain and reassess'}</div>${link('progress', 'Progress', 'text', 'chevron-right')}</div>
- <h2>${name}</h2><p>${description}</p><div class="line">${prof.currentRating < 800 ? act('intro', 'Learn the rules', 'primary') : ''}${skills.map((k) => act('lesson:' + k, topics[k][0], 'outline')).join('')}</div>
- <details><summary>Weekly plan · ${sessions} practice days · ${games.length} games</summary>
- <p>${rapid ? 'Train on four days. Play three unassisted 10-minute games. Before each engine check, write two candidates and your expected reply.' : 'Train on three days. Play two pairs of 5-minute games. Review the first missed threat and the first rushed choice. Try 3-minute games once your scan is consistent.'}</p>
- <p>Finish the week by replaying a mistake against resistance. Test the same idea on an unfamiliar board. Counts cover the last seven days.</p>
- <div class="line">${act('assessment', 'Set up ' + target + ' match', 'primary')}${example ? act('example:' + s.games.indexOf(example.g) + ':' + (example.m.ply - 1), 'Review my decision', 'outline') : last ? act('open:' + s.games.indexOf(last), 'Review last game', 'outline') : link('analyze', 'Import games', 'outline')}${act('study:' + prof.focus, 'Test a new position', 'outline')}</div></details></section>`;
+function train() {
+  const r = prof.currentRating,
+    [title, desc, skills] = syllabus(r);
+  return `${studyNav()}<div class="row welcome"><h1>My plan</h1>${trackPicker()}</div>${stats()}
+  <div class="planGrid">${planCard()}${weeklyPlan()}</div>
+  ${resumes()}
+  <section class="stack"><div class="row"><h2>${r ? prof.level : 'Getting started'}</h2>${link('lessons', 'All lessons', 'text', 'book-open')}</div>
+  <p><b>${title}.</b> ${desc}</p>
+  <div class="line">${skills.map((k) => act('lesson:' + k, topics[k][0], 'outline')).join('')}</div></section>
+  <div class="line">${act('intro', 'Learn the rules', 'outline', 'graduation-cap')}${act('positionTest', 'Practice from FEN', 'outline', 'swords')}${link('analyze', 'Import games', 'outline', 'import')}</div>`;
 }
+
 function tile(a, i, h, p) {
   return act(
     a,
@@ -543,22 +629,24 @@ function positionKey() {
     ? live.id + ':' + hash(live.moves.join())
     : route === 'review'
       ? rv.g.id + ':' + rv.ply + ':' + hash(rv.branch.join())
-      : session?.attemptId + ':' + session?.step;
+      : session?.id + ':' + session?.i;
 }
 function coach() {
-  const msgs = s.threads[positionKey()] || [];
-  return `<div class="coachBody"><div class="row"><b>Board coach</b>${act('speak', 'Listen', 'quiet', 'volume-2')}</div><div class="feed" aria-live="polite">
- ${msgs.length ? msgs.map((m) => `<div class="msg ${m.role}">${esc(m.text)}</div>`).join('') : `<div class="msg coach">${route === 'play' ? 'Play a move or ask me to compare candidates.' : 'Ask about a move, a threat or a specific square.'}</div>`}</div>
- <form class="compose" id="askForm">${act('mic', '', 'round', 'mic', 'type="button" aria-label="Dictate"')}<input type="text" id="coachInput" aria-label="Ask about the position" placeholder="Why not Nf3?" autocomplete="off"><button class="primary">Send</button></form></div>`;
+  const msgs = inExercise() ? drillThread() : s.threads[positionKey()] || [];
+  return `<div class="coachBody"><div class="row"><b>Board coach</b>${act('speak', 'Listen', 'quiet', 'volume-2')}</div><div class="feed" role="log" aria-label="Coach conversation" aria-live="polite">
+ ${msgs.length ? msgs.map((m) => `<div class="msg ${m.role}">${esc(m.text)}</div>`).join('') : `<div class="msg coach">${route === 'play' ? 'Play a move or ask me to compare candidates.' : 'Ask about a move, a threat or a specific square.'}</div>`}${inExercise() && session.loading ? '<div class="msg coach">Checking your move…</div>' : ''}</div>
+ <form class="compose" id="askForm">${act('mic', '', 'round', 'mic', 'type="button" aria-label="Dictate"')}<input type="text" id="coachInput" aria-label="Ask about the position" placeholder="Ask about this position…" autocomplete="off"><button class="primary">Send</button></form></div>`;
 }
 async function ask(question) {
   if (!view || !question || silent()) return;
   const id = positionKey(),
     p = view.b,
     ref = epoch;
-  const msgs = (s.threads[id] ??= []);
+  const practice = inExercise() ? session : null;
+  const msgs = practice ? drillThread() : (s.threads[id] ??= []);
+  if (practice && !practice.result) practice.hints++;
   msgs.push({ role: 'user', text: question });
-  const waiting = { role: 'coach', text: 'Checking the board…' };
+  const waiting = { role: 'coach', text: 'Checking the board…', pending: true };
   msgs.push(waiting);
   const prev = p
     .history({ verbose: true })
@@ -569,25 +657,38 @@ async function ask(question) {
     )
     .at(-1);
   const body = {
-    question,
+    question:
+      practice?.decision &&
+      /^(why[?!. ]*$|why (was )?(that|it|this)\b|what did i miss|what went wrong)/i.test(question)
+        ? 'Explain my move ' + practice.decision.moveSan + '. ' + question
+        : question,
     currentFen: p.fen(),
     history: route === 'play' ? historyLive() : null,
     recentMoves: p.history(),
-    studentProfile: context(),
-    lastDecisionContext: prev ? { fenBefore: prev.before, moveUci: prev.lan, moveSan: prev.san } : null,
+    studentProfile: practice
+      ? {
+          ...context(),
+          focus: topics[item().topic][0],
+          action: topics[item().topic][1],
+          pattern: item().topic === prof.focus ? context().pattern : null,
+        }
+      : context(),
+    lastDecisionContext:
+      practice?.decision || (prev ? { fenBefore: prev.before, moveUci: prev.lan, moveSan: prev.san } : null),
   };
   render();
   try {
     const out = await api('coach', body);
     if (ref !== epoch) return;
     waiting.text = out.coach.message;
-    if (session && ['puzzles', 'opening-practice'].includes(route) && id === positionKey()) session.hints++;
+
     if (route === 'play' && id === positionKey() && !live.result) live.assisted = true;
     if (s.preferences.readAloud && view && id === positionKey()) speak(waiting.text);
   } catch {
     waiting.text = 'Analysis unavailable. Your move is saved. Try again.';
   }
   if (ref !== epoch) return;
+  delete waiting.pending;
   save();
   if (view && id === positionKey()) render();
 }
@@ -1479,52 +1580,129 @@ async function auth(e) {
   location.reload();
 }
 
-function train() {
-  return `<div class="row"><h1>Training</h1>${minutes()}</div>
- <section class="connect row"><div><div class="overline">${prof.level}</div><h2>${focusName()}</h2><p>${topics[prof.focus][1]}</p></div>${act('today', 'Start session', 'primary', 'play')}</section>
- <div class="row"><h2>Your positions</h2>${link('openings', 'Opening Lab', 'text', 'book-open')}</div>
- <div class="cards">${tile('begin:all', 'puzzle', 'Game puzzles', personal(s).length + ' positions from review')}${tile('due', 'refresh-cw', 'Spaced review', due() + ' due for review')}${tile('positionTest', 'swords', 'Position practice', 'Play against Stockfish from a FEN.')}</div>
- <div class="row"><h2>Lessons</h2>${act('intro', 'Learn the rules', 'outline', 'book-open')}</div><div class="cards">${Object.entries(
-   topics,
- )
-   .map(([k, [t, d]], i) =>
-     tile(
-       'lesson:' + k,
-       [
-         'scan-eye',
-         'target',
-         'crosshair',
-         'chess-knight',
-         'target',
-         'crosshair',
-         'puzzle',
-         'scan-eye',
-         'trophy',
-         'flag',
-         'timer',
-         'book-open',
-       ][i],
-       t,
-       d,
-     ),
-   )
-   .join('')}</div>
- <details><summary>Training levels</summary>${tiers.map(([n, t, d, k]) => `<div class="row"><div><b>${t}</b><p>${d}</p></div>${act('lesson:' + k, 'Study', 'outline')}</div>`).join('')}</details>
- <p class="fine">Practice includes ${fmt(bank.length)} positions from the <a href="https://database.lichess.org/#puzzles">Lichess open puzzle database</a>. Difficulty is a puzzle rating, separate from your game rating.</p>`;
+function lessons() {
+  return (
+    studyNav() +
+    `<div class="row"><h1>Lessons</h1>${act('intro', 'Learn the rules', 'outline', 'book-open')}</div>
+  ${[
+    ['Board vision and tactics', ['basics', 'loose', 'pins', 'fork', 'tactics']],
+    ['Thinking ahead', ['defense', 'calculation', 'strategy', 'time']],
+    ['Opening and endgame', ['opening', 'conversion', 'endgame']],
+  ]
+    .map(
+      ([label, keys]) =>
+        `<section class="stack"><h2>${label}</h2><div class="card catalog">${keys
+          .map((k) =>
+            act(
+              'lesson:' + k,
+              '<span><b>' +
+                topics[k][0] +
+                '</b><small>' +
+                instruction[k][1] +
+                '</small></span>' +
+                icon('chevron-right'),
+              'listrow',
+            ),
+          )
+          .join('')}</div></section>`,
+    )
+    .join('')}
+  <details><summary>Training levels</summary>${tiers.map(([n, t, d, k]) => `<div class="row"><div><b>${t}</b><p>${d}</p></div>${act('lesson:' + k, 'Study', 'outline')}</div>`).join('')}</details>`
+  );
 }
+const endThemes = ['pawnEndgame', 'rookEndgame', 'endgame', 'promotion'];
+function themePicker(keys) {
+  return `<div class="themeGrid">${keys
+    .map((key) => {
+      const count = bank.filter((row) => row[4] === key).length;
+      return count
+        ? act(
+            'theme:' + key,
+            '<span>' + themeLabels[key] + '</span><small>' + count + '</small>' + icon('chevron-right'),
+            'theme',
+          )
+        : '';
+    })
+    .join('')}</div>`;
+}
+function tactics() {
+  const count = personal(s).length;
+  return `${studyNav()}<div class="row"><h1>Puzzles</h1>${minutes()}</div>${resumes('puzzles')}
+    <div class="cards">${tile('mixPuzzle', 'puzzle', 'Mixed puzzles', 'All themes at your level.')}
+    ${tile(count ? 'begin:all' : 'go:analyze', 'scan-eye', 'From my games', count ? count + ' positions to replay' : 'Import a game to get started.')}
+    ${tile('due', 'refresh-cw', 'Reviews due', due() ? due() + ' ready to practice' : 'No positions due yet.')}</div>
+    <section class="stack"><h2>Choose a theme</h2>${themePicker(Object.keys(themeLabels).filter((k) => !endThemes.includes(k)))}</section>
+    <section class="stack"><div class="row"><h2>Endgame puzzles</h2>${link('endgames', 'Learn endgames', 'text', 'flag')}</div>${themePicker(endThemes)}</section>
+    <p class="fine">${fmt(bank.length)} positions from the <a href="https://database.lichess.org/#puzzles">Lichess open puzzle database</a>. Puzzle difficulty is separate from your game rating.</p>`;
+}
+function diagram(c) {
+  const b = new Chess(prepare(c).diagram);
+  const names = { r: 'rook', b: 'bishop', n: 'knight', k: 'king', q: 'queen', p: 'pawn' };
+  const squares = b.board().flat();
+  if (c.color === 'black') squares.reverse();
+  return (
+    '<div aria-hidden="true" class="cg-wrap miniature">' +
+    squares
+      .map((p) => (p ? '<piece class="' + names[p.type] + ' ' + side(p.color) + '"></piece>' : '<i></i>'))
+      .join('') +
+    '</div>'
+  );
+}
+function courseList(topic) {
+  const list = courses.filter(
+    (c) => c.topic === topic && (topic !== 'opening' || !s.openSide || c.color === s.openSide),
+  );
+  return `<div class="columns">${list
+    .map((c) => {
+      const status = s.studies[c.id];
+      const pending = savedSet('course-' + c.id);
+      const label =
+        pending && !pending.result
+          ? 'In progress'
+          : status?.recall
+            ? 'Recalled'
+            : status?.learn
+              ? 'Practiced'
+              : cap(c.color) + ' · ' + c.notes.length + (c.notes.length === 1 ? ' move' : ' moves');
+      return `<article class="card course">${diagram(c)}<div><small>${label}</small><h3>${c.name}</h3>
+    <p>${
+      topic === 'opening'
+        ? c.moves
+            .split(' ')
+            .map((m, i) => (i % 2 ? m : 1 + i / 2 + '. ' + m))
+            .join(' ')
+        : c.notes[0]
+    }</p>
+    <div class="line">${pending && !pending.result ? act('resume:course-' + c.id, 'Resume', 'primary') : act('course:' + c.id + ':learn', 'Learn', 'primary')}
+    ${act('course:' + c.id + ':recall', pending?.recall && !pending.result ? 'Restart test' : 'Test yourself', 'outline')}</div></div></article>`;
+    })
+    .join('')}</div>`;
+}
+function endgames() {
+  return `${studyNav()}<h1>Endgames</h1><section class="stack"><h2>Learn a technique</h2>
+    <p>Follow the coach on the board or try the position without prompts.</p>${courseList('endgame')}</section>
+    <section class="stack"><div class="row"><h2>Practice puzzles</h2>${minutes()}</div>${themePicker(endThemes)}</section>
+    ${act('positionTest', 'Practice from FEN', 'outline', 'swords')}`;
+}
+
 function openings() {
   const list = repertoire(s).filter((x) => !s.openSide || x.color === s.openSide),
     d = list.filter((x) => masteryStatus(s.openingMastery[x.id]) === 'due').length;
-  return `<div class="row"><h1>Opening Lab</h1>${select(
-    'openSide',
-    [
-      ['', 'Both sides'],
-      ['white', 'White'],
-      ['black', 'Black'],
-    ],
-    s.openSide,
-  )}</div>
- <div class="connect row"><div><h2>Due for review</h2><p>${list.length} positions · ${list.filter((x) => x.corrected).length} corrections</p></div><div class="line">${d ? act('begin:opening-due', 'Review ' + d + ' due', 'primary') : ''}${list.length ? act('begin:opening', 'Practice', 'outline') : link('analyze', 'Import games', 'primary')}</div></div>
+  return (
+    studyNav() +
+    `<div class="row"><h1>Openings</h1><label>Play as ${select(
+      'openSide',
+      [
+        ['', 'Both sides'],
+        ['white', 'White'],
+        ['black', 'Black'],
+      ],
+      s.openSide,
+    )}</label></div>
+ <section class="stack"><div class="row"><h2>Learn a line</h2>${list.length ? act('myLines', 'My repertoire · ' + list.length, 'text', 'book-open') : ''}</div><p>Learn the ideas behind each move, then test yourself from memory. Each lesson shows one possible line.</p>
+ ${courseList('opening')}</section>
+ <section class="stack" id="myLines" tabindex="-1"><h2>Opening Lab</h2>${resumes('repertoire')}
+ <div class="connect row"><div><h3>Due for review</h3><p>${list.length} positions · ${list.filter((x) => x.corrected).length} corrections</p></div><div class="line">${d ? act('begin:opening-due', 'Review ' + d + ' due', 'primary') : ''}${list.length ? act('begin:opening', 'Practice', 'outline') : link('analyze', 'Import games', 'primary')}</div></div>
  ${
    list.length
      ? `<h2>Repertoire</h2><div class="card">${list
@@ -1537,18 +1715,137 @@ function openings() {
            ),
          )
          .join('')}</div>`
-     : `<p>Analyze your games to build a repertoire. Practice center control and development while you collect examples.</p>${act('study:opening', 'Opening decisions', 'outline')}`
- }`;
+     : '<p>Import a game to practice your own opening moves here.</p>'
+ }</section>`
+  );
 }
-function begin(filter = 'mix', topic = prof.focus, open = true, override = null) {
+// An independent activity must never replace a learner's unfinished plan.
+function setKey(q) {
+  return (
+    q.track +
+    ':' +
+    (q.course
+      ? 'course-' + q.course
+      : q.filter === 'mix'
+        ? 'mix'
+        : q.opening
+          ? 'repertoire'
+          : q.filter === 'intro'
+            ? 'intro'
+            : 'puzzles')
+  );
+}
+function pending(q) {
+  return q && !q.done && q.items[q.i];
+}
+function savedSet(key) {
+  const id = s.track + ':' + key;
+  const found = session && setKey(session) === id ? session : s.savedSets[id];
+  return pending(found) ? found : null;
+}
+function setName(q) {
+  return q.course
+    ? q.items[0].name
+    : q.filter === 'intro'
+      ? 'Learn the rules'
+      : q.opening
+        ? 'My repertoire'
+        : q.theme
+          ? themeLabels[q.theme]
+          : { due: 'Review', all: 'Game puzzles', random: 'Mixed puzzles' }[q.filter] || topics[q.topic][0];
+}
+function resumes(only) {
+  const keys = only ? [only] : ['puzzles', 'repertoire', 'intro', ...courses.map((c) => 'course-' + c.id)];
+  const active = keys
+    .map(savedSet)
+    .filter((q) => q && !(q.course && q.result))
+    .sort((a, b) => b.started - a.started);
+  if (!active.length) return '';
+  const row = (q) =>
+    act(
+      'resume:' + setKey(q).split(':')[1],
+      '<b>Resume ' +
+        esc(setName(q)) +
+        '</b><small>' +
+        (q.course ? (q.recall ? 'Self-test' : 'Lesson') : 'Position ' + (q.i + 1) + ' of ' + q.items.length) +
+        '</small>' +
+        icon('chevron-right'),
+      'listrow',
+    );
+  return (
+    '<section class="card saved">' +
+    row(active[0]) +
+    (active.length > 1
+      ? '<details><summary>Other saved activities (' +
+        (active.length - 1) +
+        ')</summary>' +
+        active.slice(1).map(row).join('') +
+        '</details>'
+      : '') +
+    '</section>'
+  );
+}
+function activate(q, open) {
+  if (pending(session) && setKey(session) !== setKey(q)) {
+    if (session.loading) {
+      session.attemptId = uid();
+      session.loading = false;
+      say('Analysis paused. Play the move again to check it.');
+    }
+    s.savedSets[setKey(session)] = session;
+  }
+  session = q;
+  delete s.savedSets[setKey(q)];
+  if (!q.attemptId) resetItem(false);
+  save();
+  if (open) go(q.opening ? 'opening-practice' : 'puzzles');
+}
+function planItems(topic, n) {
+  if (topic !== 'opening') return queue(s, bank, topic, 'mix', n);
+  const lines = courses.filter((c) => c.topic === 'opening' && (!s.openSide || c.color === s.openSide));
+  return lines
+    .sort((a, b) => Number(!!s.studies[a.id]?.learn) - Number(!!s.studies[b.id]?.learn))
+    .slice(0, n)
+    .map((c) => ({ ...prepare(c), course: true, courseId: c.id, id: 'course:' + c.id }));
+}
+function begin(filter = 'mix', topic = prof.focus, open = true, override = null, meta = {}) {
   const opening = filter.startsWith('opening'),
     n = s.minutes === 5 ? 3 : s.minutes === 15 ? 6 : 12;
-  const items = override || queue(s, bank, topic, filter, n);
-  session = { id: uid(), track: s.track, filter, topic, items, opening, i: 0, scores: [], started: now() };
-  resetItem(false);
-  save();
-  if (open) go(opening ? 'opening-practice' : 'puzzles');
+  const items = override || (filter === 'mix' ? planItems(topic, n) : queue(s, bank, topic, filter, n));
+  activate(
+    { id: uid(), track: s.track, filter, topic, items, opening, i: 0, scores: [], started: now(), ...meta },
+    open,
+  );
 }
+function startCourse(id, mode) {
+  const course = courses.find((x) => x.id === id);
+  const p = { ...prepare(course), id: 'course:' + id, course: true };
+  begin(course.topic === 'opening' ? 'opening-course' : 'course', course.topic, true, [p], {
+    course: id,
+    recall: mode === 'recall',
+  });
+}
+function thematic(theme) {
+  const topic = endThemes.includes(theme)
+    ? 'endgame'
+    : {
+        fork: 'fork',
+        pin: 'pins',
+        hangingPiece: 'loose',
+        defensiveMove: 'defense',
+        trappedPiece: 'defense',
+        quietMove: 'strategy',
+        sacrifice: 'calculation',
+        deflection: 'calculation',
+        attraction: 'calculation',
+        advantage: 'conversion',
+        crushing: 'conversion',
+      }[theme] || 'tactics';
+  const rows = theme ? bank.filter((x) => x[4] === theme) : bank;
+  const items = queue(s, rows, topic, 'thematic', s.minutes === 5 ? 3 : s.minutes === 15 ? 6 : 12);
+  begin(theme ? 'theme' : 'random', topic, true, items, { theme });
+}
+
 function resetItem(retry) {
   Object.assign(session, {
     path: [],
@@ -1557,7 +1854,10 @@ function resetItem(retry) {
     result: '',
     feedback: '',
     loading: false,
-    hints: retry ? session.hints + 1 : 0,
+    hints: 0,
+    hintStep: 0,
+    chat: retry ? session.chat : null,
+    decision: null,
     attemptId: uid(),
     retry,
   });
@@ -1568,69 +1868,194 @@ const drillBoard = () => {
   for (const u of session.path) b.move(u);
   return b;
 };
+const inExercise = () => ['puzzles', 'opening-practice'].includes(route);
+function drillPrompt() {
+  const p = item();
+  if (!p.course)
+    return (
+      p.prompt ||
+      (p.opening
+        ? 'Which move belongs to your repertoire?'
+        : 'Find your move. What is your opponent’s strongest reply?')
+    );
+  const move = session.step,
+    name = p.san[move];
+  return session.recall ? 'Play the next move from memory.' : p.notes[move / 2] + ' Play ' + name + '.';
+}
+function drillThread() {
+  const q = session;
+  if (!q.chat) {
+    // Preserve the current position's conversation and feedback from older saves.
+    q.chat = [
+      { role: 'coach', text: item().name ? item().name + ' · ' + drillPrompt() : drillPrompt() },
+      ...(s.threads[q.attemptId + ':' + q.step] || []),
+    ];
+    if (q.feedback) {
+      q.chat.push({ role: 'coach', text: q.feedback });
+      // Older saves stored the last attempted move only in the explanation.
+      const token = q.feedback.split(' ')[0];
+      const m = drillBoard()
+        .moves({ verbose: true })
+        .find((m) => m.san === token);
+      if (q.result === 'miss' && m) q.decision = { fenBefore: m.before, moveUci: m.lan, moveSan: m.san };
+    }
+  }
+  return q.chat;
+}
+function say(text, role = 'coach') {
+  const chat = drillThread();
+  chat.push({ role, text });
+  if (chat.length > 50) chat.splice(1, chat.length - 50);
+}
+function giveHint() {
+  const q = session,
+    p = item();
+  if (q.result || q.loading) return;
+  q.hints++;
+  q.hintStep = Math.min(3, (q.hintStep || 0) + 1);
+  const u = p.line[q.step];
+  const text =
+    q.hintStep === 1
+      ? p.notes?.[q.step / 2] || p.prompt || topics[p.topic][1]
+      : q.hintStep === 2
+        ? 'Look at the piece on ' + u.slice(0, 2) + '.'
+        : 'Try ' + drillBoard().move(u).san + '. Follow the arrow on the board.';
+  say('Hint ' + q.hintStep, 'user');
+  say(text);
+}
 function exercise() {
   const q = session,
     p = item(),
-    op = q.opening,
-    all = op ? repertoire(s) : personal(s),
-    mem = op ? s.openingMastery : s.puzzleMastery;
-  const d =
-    all.filter((x) => masteryStatus(mem[x.id]) === 'due').length +
-    (op ? 0 : bank.filter((x) => masteryStatus(mem['lc:' + x[0]]) === 'due').length);
-  const filters = `<div class="line filters">${[
-    ['mix', 'For you'],
-    ['due', 'Due (' + d + ')'],
-    ['new', 'New'],
-    ['mastered', 'Mastered'],
-    ['all', 'All'],
-  ]
-    .map(([f, t]) =>
-      act('begin:' + (op ? 'opening' + (['all', 'mix'].includes(f) ? '' : '-' + f) : f), t, 'quiet'),
-    )
-    .join('')}</div>`;
-  const top = `<div class="row compact"><h1>${op ? 'Opening Practice' : 'Puzzles'}</h1>${link('train', 'Training', 'quiet', 'chevron-left')}</div>`;
-  if (!p || q.done)
+    op = q.opening;
+  const dest = op
+    ? 'openings'
+    : q.course || endThemes.includes(q.theme)
+      ? 'endgames'
+      : q.filter === 'mix'
+        ? 'train'
+        : q.filter === 'intro'
+          ? 'lessons'
+          : 'tactics';
+  const back = link(dest, categories.find((x) => x[0] === dest)[1], 'quiet', 'chevron-left');
+  const title = q.course
+    ? q.items[0].name
+    : op
+      ? 'Opening Practice'
+      : q.filter === 'intro'
+        ? 'Learn the rules'
+        : q.theme
+          ? themeLabels[q.theme]
+          : q.filter === 'random'
+            ? 'Mixed puzzles'
+            : 'Puzzles';
+  const top = `<div class="row compact drillTop"><h1>${esc(title)}</h1>${back}</div>`;
+  if (!p || q.done) {
+    const clean = q.scores.filter((x) => x.clean).length;
+    const passed = q.scores.filter((x) => x.correct).length;
+    const action = q.course
+      ? act(
+          'course:' + q.course + ':' + (passed ? 'recall' : 'learn'),
+          passed ? 'Test yourself' : 'Learn this line',
+          'primary',
+        )
+      : q.theme
+        ? act('theme:' + q.theme, 'More ' + themeLabels[q.theme].toLowerCase(), 'primary')
+        : op
+          ? link('openings', 'Choose an opening', 'primary')
+          : q.filter === 'intro'
+            ? link('lessons', 'Browse lessons', 'primary')
+            : q.topic === 'opening' && q.filter === 'mix'
+              ? link('openings', 'Choose an opening', 'primary')
+              : link('tactics', 'Choose puzzles', 'primary');
     return (
       top +
-      filters +
-      `<div class="card empty"><h2>${q.done ? 'Session complete' : 'No positions in this set'}</h2><p>${q.done ? q.scores.filter((x) => x.clean).length + ' of ' + q.scores.length + ' correct without help. ' + topics[q.topic][1] : 'Import a game or choose a lesson to start practicing.'}</p><div class="line">${act('study:' + q.topic, 'Practice new positions', 'primary')}${link(q.done ? 'progress' : 'analyze', q.done ? 'See progress' : 'Import games', 'outline')}</div></div>`
+      `<div class="card empty"><h2>${q.done ? 'Session complete' : 'No positions in this set'}</h2>
+      <p>${
+        !q.done
+          ? 'Try another theme or import a game for personal practice.'
+          : q.course
+            ? passed
+              ? q.recall && clean
+                ? 'You recalled the whole line without help.'
+                : 'You completed the line. Try it from memory next.'
+              : 'You skipped this line. You can try it again anytime.'
+            : q.topic === 'opening' && q.filter === 'mix'
+              ? passed + ' of ' + q.items.length + ' lines practiced. Test yourself in Openings.'
+              : clean +
+                ' of ' +
+                q.items.length +
+                ' correct on the first try without help · ' +
+                q.scores.filter((x) => x.skipped).length +
+                ' skipped.'
+      }</p>
+      <div class="line">${action}${link('train', 'My plan', 'outline')}${link(q.done ? 'progress' : 'analyze', q.done ? 'See progress' : 'Import games', 'outline')}</div></div>`
     );
+  }
   const b = drillBoard(),
     root = new Chess(p.fen),
-    done = !!q.result,
-    answer = new Chess(b.fen());
-  let san = '';
-  try {
-    if (!done || q.result === 'miss') san = answer.move(p.line[q.step]).san;
-  } catch {}
-  const hint =
-    q.hints === 1
-      ? topics[p.topic][1]
-      : q.hints === 2
-        ? 'Look at the piece on ' + p.line[q.step]?.slice(0, 2) + '.'
-        : 'Try ' + san + '.';
+    done = !!q.result;
+  const mem = op ? s.openingMastery : s.puzzleMastery;
+  const count = op
+    ? repertoire(s).filter(
+        (x) => (!s.openSide || x.color === s.openSide) && masteryStatus(mem[x.id]) === 'due',
+      ).length
+    : Object.values(mem).filter((x) => masteryStatus(x) === 'due').length;
+  const label = q.course
+    ? q.recall
+      ? 'Self-test'
+      : 'Guided lesson'
+    : p.intro || p.course
+      ? p.name
+      : op
+        ? 'My repertoire'
+        : p.gameId
+          ? 'From my games'
+          : q.theme
+            ? themeLabels[q.theme]
+            : topics[p.topic][0];
+  const number = q.course
+    ? 'Move ' + Math.min(p.notes.length, 1 + Math.floor(q.step / 2)) + ' of ' + p.notes.length
+    : q.i + 1 + ' / ' + q.items.length;
+  const showArrow = !done && (q.hintStep >= 3 || (p.course && !q.recall));
   return (
     top +
-    `<div class="workspace"><article class="boardCard"><div class="row player"><b>${done ? (q.result === 'miss' ? 'Try again' : 'Position complete') : cap(side(b.turn())) + ' to move'}</b><span>${q.i + 1} / ${q.items.length}</span></div>
- ${board(op ? 'opening-board' : 'puzzle-board', b, root.turn(), !done && !q.loading ? tryMove : null, !done && q.hints >= 3 ? [p.line[q.step]] : [], q.path.at(-1) || p.last)}
- <div class="line controls">${!done ? act('hint', 'Hint', 'quiet', 'lightbulb') + act('notation', 'Move', 'quiet', 'list-checks') : act('retryDrill', 'Retry', 'outline', 'rotate-ccw')}
- ${act('next', q.i === q.items.length - 1 ? 'Finish' : 'Next puzzle', done ? 'primary' : 'quiet', 'arrow-right', q.loading ? 'disabled' : '')}</div></article>
- <aside class="card sidepanel"><div class="row"><div class="overline">${p.intro ? 'Rules' : op ? 'Repertoire' : p.gameId ? 'Game review' : 'Calculation'}</div><span class="masteryChip">${mem[p.id]?.mastery || 0}% mastery</span></div>
- <h2>${p.intro && !done ? p.name : q.loading ? 'Checking your move…' : done ? { miss: 'Check the reply', correct: 'Well played', alternative: 'Sound alternative', outside: 'Outside your line' }[q.result] : q.step ? 'Find the continuation' : op ? 'Recall your move' : 'Choose your move'}</h2>
- <div aria-live="polite">${q.feedback ? `<div class="cue">${esc(q.feedback)}</div>` : `<p>${p.prompt || (prof.currentRating >= 1800 ? 'Calculate to a stable position. Compare your evaluation against the best defense.' : 'What will your opponent play in response?')}</p>`}</div>
- ${!done && q.hints ? `<div class="cue">${hint}</div>` : ''}
- ${done ? `${p.intro ? '' : `<p>${topics[p.topic][1]}</p>`}${p.gameId ? act('source', 'View game', 'quiet', 'scan-eye') : p.theme ? `<a href="https://lichess.org/training/${p.id.slice(3)}" target="_blank" rel="noopener">Lichess · ${p.theme} · ${p.difficulty}</a>` : ''}<div class="line">${act('playout', 'Play this position', 'outline')}${act('solution', 'Show line', 'outline')}</div>` : ''}
- ${filters}${coach()}</aside></div>`
+    `<div class="workspace drill"><article class="boardCard"><div class="row player"><b>${
+      q.loading
+        ? 'Checking your move…'
+        : done
+          ? q.result === 'miss'
+            ? 'Try again'
+            : q.result === 'outside'
+              ? 'Outside your line'
+              : 'Position complete'
+          : cap(side(b.turn())) + ' to move'
+    }</b><span>${number}</span></div>
+    ${board(op ? 'opening-board' : 'puzzle-board', b, root.turn(), !done && !q.loading ? tryMove : null, showArrow ? [p.line[q.step]] : [], q.path.at(-1) || p.last)}
+    <div class="line controls">${
+      !done
+        ? act('hint', 'Hint', 'quiet', 'lightbulb', q.loading ? 'disabled' : '') +
+          act('notation', 'Move', 'quiet', 'list-checks')
+        : act('retryDrill', 'Retry', q.result === 'miss' ? 'primary' : 'outline', 'rotate-ccw') +
+          act('solution', 'Show line', 'quiet')
+    }
+    ${act('next', q.i === q.items.length - 1 ? (done ? 'Finish' : 'Skip') : done ? (p.course ? 'Next line' : p.intro ? 'Next lesson' : 'Next puzzle') : 'Skip', done && q.result !== 'miss' ? 'primary' : 'quiet', 'arrow-right', q.loading ? 'disabled' : '')}</div></article>
+    <aside class="card sidepanel drillChat">
+      <div class="row drillMeta"><div class="overline">${esc(label)}</div>${p.course || p.intro ? '' : `<span class="masteryChip">${mem[p.id]?.mastery || 0}% mastery</span>`}</div>
+      ${coach()}
+      ${done ? `<div class="line">${p.gameId ? act('source', 'View game', 'quiet', 'scan-eye') : p.theme ? `<a href="https://lichess.org/training/${esc(p.id.slice(3))}" target="_blank" rel="noopener">Lichess · ${esc(themeLabels[p.theme] || p.theme)} · ${p.difficulty}</a>` : ''}${act('playout', 'Play this position', 'quiet')}${q.course && !q.recall ? act('course:' + q.course + ':recall', 'Test yourself', 'outline') : ''}</div>` : ''}
+      ${p.course || p.intro ? '' : `<div class="line filters">${act('begin:' + (op ? 'opening-due' : 'due'), 'Due (' + count + ')', 'quiet')}${link(op ? 'openings' : 'tactics', op ? 'Choose opening' : 'Choose puzzles', 'quiet')}${act('collections', 'More sets', 'quiet')}</div>`}
+    </aside></div>`
   );
 }
+
 function record(correct, feedback, result) {
   const q = session,
     p = item(),
     mem = q.opening ? s.openingMastery : s.puzzleMastery;
   q.loading = false;
-  q.feedback = feedback;
+  say((correct ? (result === 'alternative' ? 'Sound alternative. ' : 'Well played. ') : '') + feedback);
   q.result = result;
-  const clean = correct && !q.hints && !q.retry,
+  const clean = correct && !q.hints && !q.retry && (!p.course || !!q.recall),
     prior = mem[p.id];
   const event = {
     at: now(),
@@ -1642,6 +2067,19 @@ function record(correct, feedback, result) {
     correct,
     track: q.track || s.track,
   };
+  if (p.course) {
+    if (!q.retry) {
+      q.scores.push(event);
+      s.attempts.push(event);
+      s.attempts = s.attempts.slice(-2000);
+    }
+    const status = (s.studies[q.course || p.courseId] ??= {});
+    if (correct) status.learn = true;
+    if (clean) status.recall = true;
+    save();
+    render();
+    return;
+  }
   if (p.intro) {
     if (!q.retry) q.scores.push(event);
     save();
@@ -1668,9 +2106,16 @@ async function tryMove(m) {
     id = q.attemptId;
   if (q.loading || q.result) return;
   const expected = p.line[q.step];
+  say(m.san, 'user');
+  q.decision = { fenBefore: m.before, moveUci: m.lan, moveSan: m.san };
   if (m.lan !== expected) {
-    if (p.intro) {
-      q.feedback = 'That is legal. For this exercise, ' + p.prompt;
+    if (p.intro || p.course) {
+      say(
+        p.course
+          ? 'That’s legal, but it’s outside this example. ' +
+              (q.recall ? 'Try another move or ask for a hint.' : drillPrompt())
+          : 'That is legal. For this exercise, ' + p.prompt,
+      );
       q.hints++;
       save();
       render();
@@ -1684,7 +2129,8 @@ async function tryMove(m) {
       const d = r.decision;
       if (d.uncertain) {
         q.loading = false;
-        q.feedback = 'The searches disagree. No score recorded. Compare another candidate.';
+        say('The searches disagree. No score recorded. Compare another candidate.');
+        save();
         render();
         return;
       }
@@ -1692,18 +2138,19 @@ async function tryMove(m) {
         q.path.push(m.lan);
         if (q.opening) {
           q.result = 'outside';
-          q.feedback = 'A playable choice. Your saved line is ' + p.expectedSan + '. Recall score unchanged.';
+          say('A playable choice. Your saved line is ' + p.expectedSan + '. Recall score unchanged.');
           q.loading = false;
           save();
           render();
           return;
         }
         record(true, r.explanation, 'alternative');
-      } else record(false, r.explanation + ' Retry before looking at the solution.', 'miss');
+      } else record(false, moveFeedback(m, d, r.explanation) + ' Try again.', 'miss');
     } catch {
-      if (session === q) {
+      if (session === q && id === q.attemptId) {
         q.loading = false;
-        q.feedback = 'Could not verify this alternative. No score recorded.';
+        say('I couldn’t verify that move. No score recorded. Try again or choose another move.');
+        save();
         render();
       }
     }
@@ -1713,14 +2160,24 @@ async function tryMove(m) {
   q.step++;
   if (p.line[q.step] && p.line[q.step + 1]) {
     q.path.push(p.line[q.step++]);
-    q.feedback = 'Good. Now respond to ' + drillBoard().history().at(-1) + '.';
+    q.hintStep = 0;
+    const reply = drillBoard().history().at(-1);
+    say(
+      'Good. ' +
+        cap(side(other(m.color))) +
+        ' played ' +
+        reply +
+        '. ' +
+        (p.course ? drillPrompt() : 'What’s your next move?'),
+    );
     save();
     render();
     return;
   }
   record(
     true,
-    p.why ||
+    (p.course && p.notes.at(-1)) ||
+      p.why ||
       p.improvement ||
       'You found ' +
         m.san +
@@ -1733,14 +2190,42 @@ async function tryMove(m) {
     'correct',
   );
 }
+function learningProgress() {
+  return `<section class="stack"><h2>Independent study</h2><div class="columns">${['opening', 'endgame']
+    .map((topic) => {
+      const all = courses.filter((c) => c.topic === topic);
+      const learned = all.filter((c) => s.studies[c.id]?.learn).length;
+      const passed = all.filter((c) => s.studies[c.id]?.recall).length;
+      return act(
+        'go:' + topic + 's',
+        '<strong>' +
+          cap(topic) +
+          's</strong><progress aria-label="Lessons practiced" value="' +
+          learned +
+          '" max="' +
+          all.length +
+          '"></progress><span>' +
+          learned +
+          ' of ' +
+          all.length +
+          ' practiced · ' +
+          passed +
+          ' recalled without help</span>',
+        'tile',
+      );
+    })
+    .join('')}</div>
+  <p class="fine">Lessons count across both time controls. Pass a self-test without hints or mistakes to mark a line as recalled.</p></section>`;
+}
 function progress() {
   const r = rating(s),
     tests = s.attempts.filter((x) => x.fresh && x.track === s.track),
     recent = tests.slice(-20);
   return `<div class="row"><h1>Progress</h1>${trackPicker()}</div>
- <section class="stats">${stat('Current ' + s.track, r ? fmt(r) : 'Set level', 'Goal ' + fmt(s.goal), 'go:profile')}${stat('Games studied', prof.games.length, 'Unassisted · last 50', 'go:analyze')}${stat('Unseen positions', recent.filter((x) => x.clean).length + ' / ' + recent.length, 'First try, no hints', 'go:train')}</section>
- <div class="connect row"><div><div class="overline">${prof.repeated?.cause === prof.focus ? 'Your observations' : prof.focusRow?.confirmed ? 'Recurring pattern' : s.focus[s.track] ? 'Chosen focus' : 'Starting focus'}</div><h2>${focusName()}</h2><p>${topics[prof.focus][1]}</p></div>${act('today', 'Train now', 'primary', 'play')}</div>
- <div class="row"><h2>Decisions by skill</h2>${select('focus', [['', 'Automatic'], ...Object.entries(topics).map(([k, v]) => [k, v[0]])], s.focus[s.track])}</div>
+ <section class="stats">${stat('Current ' + s.track, r ? fmt(r) : 'Set level', 'Goal ' + fmt(s.goal), 'go:profile')}${stat('Games studied', prof.games.length, 'Unassisted · last 50', 'go:analyze')}${stat('New puzzles', recent.length ? recent.filter((x) => x.clean).length + ' / ' + recent.length : '—', 'First try · last 20', 'go:tactics')}</section>
+ <div class="connect row"><div><div class="overline">${prof.repeated?.cause === prof.focus ? 'Your observations' : prof.focusRow?.confirmed ? 'Recurring pattern' : s.focus[s.track] ? 'Chosen focus' : 'Starting focus'}</div><h2>${focusName()}</h2><p>${topics[prof.focus][1]}</p></div>${link('train', 'My plan', 'primary', 'list-checks')}</div>
+ ${learningProgress()}
+ <h2>Decisions by skill</h2>
  <p>One miss per error sequence. A recurring label needs 10 opportunities and misses in 3 games. Assisted games and repeated drills stay separate.</p>
  ${
    prof.rows.length
@@ -1776,6 +2261,11 @@ function progress() {
  }`;
 }
 
+function changeFocus(value) {
+  s.focus[s.track] = value;
+  delete s.savedSets[s.track + ':mix'];
+  if (session?.track === s.track && session.filter === 'mix') session = null;
+}
 async function click(code) {
   const [a, k, v] = code.split(':');
   if (modal.open) modal.close();
@@ -1791,13 +2281,58 @@ async function click(code) {
       s.minutes = +k;
       break;
     case 'today':
+      if (savedSet('mix')) return activate(savedSet('mix'), true);
       return begin();
     case 'resume':
-      return go(session.opening ? 'opening-practice' : 'puzzles');
+      if (savedSet(k)) return activate(savedSet(k), true);
+      return go('train');
+    case 'editFocus':
+      return dialog(
+        'Choose your focus',
+        '<p>Changing focus starts a new plan session for ' +
+          s.track +
+          '.</p>' +
+          [['', 'Automatic'], ...Object.entries(topics).map(([id, [t]]) => [id, t])]
+            .map(([id, label]) =>
+              act('setFocus:' + id, label, 'wide', (s.focus[s.track] || '') === id ? 'check' : ''),
+            )
+            .join(''),
+      );
+    case 'setFocus':
+      if ((s.focus[s.track] || '') !== k) changeFocus(k);
+      break;
+    case 'course':
+      return startCourse(k, v);
+    case 'theme':
+      return thematic(k);
+    case 'mixPuzzle':
+      return thematic();
+    case 'myLines':
+      $('#myLines').focus();
+      $('#myLines').scrollIntoView({ block: 'start' });
+      return;
+    case 'collections':
+      return dialog(
+        'Choose a set',
+        [
+          ['new', 'New'],
+          ['mastered', 'Mastered'],
+          ['all', 'All'],
+        ]
+          .map(([id, label]) =>
+            act(
+              'begin:' + (session.opening ? 'opening' + (id === 'all' ? '' : '-' + id) : id),
+              label +
+                (session.opening ? ' repertoire moves' : id === 'mastered' ? ' puzzles' : ' game puzzles'),
+              'wide',
+            ),
+          )
+          .join(''),
+      );
     case 'begin':
-      return begin(k);
+      return begin(k, k.startsWith('opening') ? 'opening' : prof.focus);
     case 'study':
-      return begin('study', k);
+      return k === 'opening' ? go('openings') : begin('study', k);
     case 'intro':
       return begin('intro', 'basics', true, foundations);
     case 'assessment':
@@ -1818,15 +2353,21 @@ async function click(code) {
       );
     case 'due': {
       if (!due()) {
-        toast('Nothing due yet. Starting a new set.');
-        return begin();
+        return toast('You’re caught up. Missed puzzles return in 10 minutes.');
       }
       const list = personal(s).filter((x) => masteryStatus(s.puzzleMastery[x.id]) === 'due');
       for (const row of bank)
         if (masteryStatus(s.puzzleMastery['lc:' + row[0]]) === 'due')
           list.push(drill(row, s.attempts.find((t) => t.id === 'lc:' + row[0])?.topic || prof.focus));
       if (list.length) return begin('due', prof.focus, true, list.slice(0, 12));
-      return begin('opening-due', 'opening');
+      return begin(
+        'opening-due',
+        'opening',
+        true,
+        repertoire(s)
+          .filter((x) => masteryStatus(s.openingMastery[x.id]) === 'due')
+          .slice(0, 12),
+      );
     }
     case 'recall':
       return begin('opening', 'opening', true, [
@@ -1862,9 +2403,10 @@ async function click(code) {
       break;
     case 'retryDrill':
       resetItem(true);
+      say('Let’s try again. ' + drillPrompt());
       break;
     case 'hint':
-      session.hints++;
+      giveHint();
       break;
     case 'source':
       return openReview(
@@ -1874,7 +2416,14 @@ async function click(code) {
     case 'solution': {
       const b = new Chess(item().fen),
         line = (item().bestLineUci || item().line).map((u) => b.move(u).san).join(' ');
-      return dialog('Continuation', '<p>' + esc(line) + '</p>' + act('retryDrill', 'Try again', 'primary'));
+      say('Show line', 'user');
+      say(
+        'From the starting position: ' +
+          line +
+          '. ' +
+          (item().notes?.at(-1) || item().why || topics[item().topic][1]),
+      );
+      break;
     }
     case 'playout':
       return setup(item().fen);
@@ -1955,7 +2504,10 @@ async function click(code) {
     case 'mic':
       return listen();
     case 'speak':
-      return speak(s.threads[positionKey()]?.at(-1)?.text || $('.msg.coach')?.textContent);
+      return speak(
+        (inExercise() ? drillThread() : s.threads[positionKey()])?.findLast((m) => m.role === 'coach')
+          ?.text || $('.msg.coach')?.textContent,
+      );
     case 'open':
       return openReview(s.games[+k]);
     case 'example':
@@ -2176,8 +2728,7 @@ app.addEventListener('change', (e) => {
       live.cue = '';
     }
     s.settings.coachMode = checked ? 'ask_only' : levelFor(s.settings.previousMode).mode;
-  } else if (id === 'focus') s.focus[s.track] = value;
-  else if (id === 'openSide') s.openSide = value;
+  } else if (id === 'openSide') s.openSide = value;
   else if (['cause', 'confidence'].includes(id)) {
     (s.notes[rv.g.id + '-' + rv.ply] ??= {})[id] = value;
   } else return;

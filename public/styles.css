@@ -1332,3 +1332,359 @@ dialog .cue {
 .entry small {
   font-weight: 400;
 }
+
+/* Training destinations share the same order and a visible current page. */
+.studyNav {
+  display: flex;
+  align-items: stretch;
+  gap: clamp(12px, 3vw, 40px);
+  border-bottom: 1px solid var(--rule);
+}
+.studyNav a {
+  display: grid;
+  place-items: center;
+  min-height: 45px;
+  color: var(--muted);
+  font-weight: 650;
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+}
+.studyNav a:hover,
+.studyNav a[aria-current] {
+  color: var(--leaf);
+  border-color: var(--leaf);
+}
+.planGrid {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 18px;
+}
+.planGrid > * {
+  min-width: 0;
+}
+.planHero.noPreview {
+  display: block;
+  padding: 26px;
+}
+.noPreview h2 {
+  font-size: clamp(30px, 3vw, 40px);
+}
+.planHero progress {
+  margin-top: 20px;
+  max-width: 400px;
+  accent-color: var(--gold);
+}
+.planHero .line {
+  margin-top: 16px;
+}
+progress {
+  display: block;
+  width: 100%;
+  height: 9px;
+  border: none;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--mint);
+  accent-color: var(--leaf);
+}
+progress::-webkit-progress-bar {
+  background: var(--mint);
+}
+progress::-webkit-progress-value {
+  background: var(--leaf);
+  border-radius: 9px;
+}
+.planHero progress::-webkit-progress-value {
+  background: var(--gold);
+}
+.planHero progress::-webkit-progress-bar {
+  background: #366b5a;
+}
+.week {
+  display: grid;
+  gap: 15px;
+}
+.week .columns {
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+.weekItem {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 16px;
+  align-items: center;
+}
+.weekItem .row {
+  grid-column: 1/-1;
+}
+.weekItem button {
+  padding: 0;
+  min-height: 34px;
+}
+.weekItem strong {
+  color: var(--leaf);
+}
+.saved,
+.catalog {
+  padding: 0 12px;
+}
+.saved details {
+  border-top: 1px solid var(--rule);
+  padding: 8px;
+}
+.catalog .listrow {
+  justify-content: space-between;
+  padding: 14px 8px;
+}
+.catalog small {
+  display: block;
+  font-weight: 400;
+  margin-top: 4px;
+}
+.themeGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 9px;
+}
+.theme {
+  text-align: left;
+  justify-content: start;
+  min-height: 56px;
+}
+.theme small {
+  margin-left: auto;
+}
+.course {
+  display: grid;
+  grid-template-columns: clamp(96px, 10vw, 136px) 1fr;
+  align-items: center;
+  gap: 18px;
+  padding: 18px;
+}
+.course h3 {
+  font-size: 20px;
+  letter-spacing: -0.03em;
+  margin: 2px 0;
+}
+.course p {
+  font-size: 14px;
+}
+.course .line {
+  margin-top: 12px;
+}
+.course button {
+  padding: 7px 12px;
+}
+.course small {
+  font-weight: 700;
+  color: var(--leaf);
+}
+.cg-wrap.miniature {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  background: conic-gradient(#81a593 25%, #eedfbe 0 50%, #81a593 0 75%, #eedfbe 0) 0 0/25% 25%;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.cg-wrap.miniature piece {
+  position: static;
+  width: 100%;
+  height: 100%;
+  background-size: 100% 100%;
+  cursor: default;
+  pointer-events: none;
+}
+.page:not(.hasBoard) > .row .minutes {
+  margin: 0;
+  color: var(--ink);
+  border-color: var(--rule);
+  background: white;
+}
+.page:not(.hasBoard) > .row .minutes button.on {
+  color: white;
+  background: var(--leaf);
+}
+.drill .boardCard {
+  max-width: clamp(390px, calc(100dvh - 255px), 720px);
+}
+.drillChat.sidepanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: none;
+  height: clamp(470px, calc(100dvh - 170px), 775px);
+}
+.drillChat .coachBody {
+  max-height: none;
+  min-height: 165px;
+  border: 0;
+  padding: 0;
+}
+.drillChat .feed {
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+  overscroll-behavior: contain;
+}
+.drillChat .msg {
+  flex: none;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.drillChat .filters {
+  border-top: 1px solid var(--rule);
+  padding-top: 6px;
+  justify-content: space-between;
+}
+.drillChat .filters button {
+  min-height: 36px;
+  padding: 4px;
+}
+.drillChat .line a {
+  color: var(--leaf);
+  font-size: 13px;
+}
+.drillTop h1 {
+  white-space: normal;
+}
+@media (max-width: 1140px) {
+  .course {
+    gap: 12px;
+    padding: 13px;
+    grid-template-columns: 84px 1fr;
+  }
+  .planGrid {
+    grid-template-columns: 1fr;
+  }
+  .week .columns {
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+  }
+}
+@media (max-width: 740px) {
+  .studyNav {
+    gap: 0;
+    justify-content: space-between;
+  }
+  .studyNav a {
+    font-size: clamp(11px, 3.4vw, 15px);
+    letter-spacing: -0.02em;
+  }
+  .week .columns {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .week {
+    padding: 16px;
+  }
+  .planHero.noPreview {
+    padding: 19px;
+  }
+  .course {
+    grid-template-columns: clamp(70px, 22vw, 118px) 1fr;
+  }
+  .course h3 {
+    font-size: 18px;
+  }
+  .course button {
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+  .drillTop h1 {
+    max-width: 63%;
+    font-size: 19px;
+  }
+  .drill .boardCard {
+    max-width: min(100%, max(230px, calc(100dvh - 447px)));
+  }
+  .drillChat.sidepanel {
+    height: auto;
+    gap: 4px;
+    padding: 10px 12px;
+  }
+  .drillChat .coachBody {
+    height: clamp(225px, 31dvh, 285px);
+    flex: none;
+    gap: 4px;
+  }
+  .drillChat .coachBody .row button {
+    min-height: 34px;
+    padding: 4px;
+  }
+  .drillChat .feed {
+    padding-top: 5px;
+    gap: 5px;
+  }
+  .drillChat .msg {
+    font-size: 14px;
+    padding: 8px 10px;
+  }
+  .drillChat .drillMeta {
+    display: none;
+  }
+  .drillChat .masteryChip {
+    display: inline;
+  }
+  .drillChat .filters {
+    gap: 0;
+  }
+  .drill .controls {
+    justify-content: space-around;
+  }
+  .studyNav + h1 {
+    font-size: 32px;
+  }
+}
+@media (max-width: 740px) {
+  .shell:has(.drill) header {
+    display: none;
+  }
+  .drill .boardCard {
+    max-width: min(100%, max(228px, calc(100dvh - 462px - env(safe-area-inset-bottom))));
+  }
+  .drillChat .coachBody {
+    height: clamp(195px, calc(100dvh - 100vw - 210px - env(safe-area-inset-bottom)), 265px);
+  }
+  .drillChat .feed {
+    overscroll-behavior: auto;
+  }
+  .drillChat .compose input {
+    width: 0;
+  }
+  .drillChat .compose .primary {
+    padding: 8px 10px;
+  }
+  .drillChat .drillMeta {
+    display: flex;
+    position: absolute;
+    align-self: center;
+    pointer-events: none;
+  }
+  .drillChat .drillMeta .overline {
+    display: none;
+  }
+  .drillChat .masteryChip {
+    line-height: 34px;
+    font-size: 11px;
+  }
+  .stats {
+    overflow: hidden;
+  }
+  .tile:has(progress) {
+    display: flex;
+  }
+}
+@media (max-width: 365px) {
+  .drillChat .drillMeta {
+    display: none;
+  }
+  .drillChat .coachBody {
+    height: 206px;
+  }
+}
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 600px) {
+  .drillChat.sidepanel {
+    height: calc(100dvh - 64px);
+    min-height: 220px;
+  }
+}

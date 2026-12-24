@@ -316,11 +316,11 @@ export function queue(s, bank, topic, filter = 'mix', n = 5) {
   const themes = topics[topic][2].split(' ');
   const rank = (x) => Math.abs(x[3] - target) + (mastery['lc:' + x[0]] ? 4000 : 0);
   const fresh = bank
-    .filter((x) => themes.includes(x[4]))
+    .filter((x) => filter === 'thematic' || themes.includes(x[4]))
     .sort((a, b) => rank(a) - rank(b))
     .slice(0, n)
     .map((x) => drill(x, topic));
-  if (filter === 'study') return fresh;
+  if (filter === 'study' || filter === 'thematic') return fresh;
   const due = list.filter((x) => masteryStatus(mastery[x.id]) === 'due');
   const picks = [
     ...due,

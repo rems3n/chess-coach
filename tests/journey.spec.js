@@ -90,7 +90,7 @@ test('Miss and assisted retry keep the current card until Next', async ({ page }
   const p = (await state(page)).session.items[0];
   const b = new Chess(p.fen);
   await notation(page, b.moves({ verbose: true }).find((m) => m.lan !== p.line[0]).lan);
-  await expect(page.locator('.sidepanel')).toContainText('Check the reply');
+  await expect(page.getByRole('log')).toContainText('Look at the reply.');
   await doAct(page, 'retryDrill');
   await doAct(page, 'hint');
   for (let i = 0; i < p.line.length; i += 2) await notation(page, p.line[i]);
