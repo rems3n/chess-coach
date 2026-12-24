@@ -682,6 +682,11 @@ function positionKey() {
 }
 // Questions and automatic tips share one conversation for the active game.
 // Retain the position of each exchange so an undo removes the abandoned line.
+const predictedReply = /If your opponent plays [^,]+, what would you do next\?$/;
+function withActualReply(text, reply) {
+  if (!reply) return text;
+  return text.replace(predictedReply, cap(side(other(live.side))) + ' played ' + reply + '. What would you do next?');
+}
 function restoreGameChat() {
   if (live.chat) {
     live.chat = live.chat.filter((m) => !m.pending);
@@ -694,18 +699,15 @@ function restoreGameChat() {
     const note = live.coaching?.[i - 1];
     if (note?.shown) {
       const text = live.cue?.endsWith(note.text) && i >= h.length - 1 ? live.cue : note.text;
+      if (h[i]) note.reply = h[i].san;
       live.chat.push({
         role: 'coach',
         at: i,
         move: note.move,
         tip: true,
-        text,
+        text: withActualReply(text, note.reply),
         error: ['mistake', 'blunder'].includes(note.classification),
       });
-      if (h[i]) {
-        note.reply = h[i].san;
-        syncReply(i - 1);
-      }
     }
     for (const msg of s.threads[key] || []) {
       if (!msg.pending) live.chat.push({ ...msg, at: i });
@@ -718,27 +720,24 @@ function restoreGameChat() {
 }
 function gameTip(ply, text, error = false) {
   const note = live.coaching[ply];
-  note.shown = true;
-  let msg = live.chat.find((m) => m.tip && m.at === ply + 1);
-  if (!msg) {
-    msg = { role: 'coach', at: ply + 1, move: note.move, tip: true };
-    live.chat.push(msg);
+  // Wait for the actual move before publishing a prediction-dependent follow-up.
+  // The initial question stays readable even if analysis finishes immediately.
+  if (!error && !note.reply && predictedReply.test(text)) {
+    note.awaitingReply = true;
+    return;
   }
-  msg.text = text;
-  msg.error = error;
+  text = withActualReply(text, note.reply);
+  const at = ply + 1;
+  const previous = live.chat.findLast((m) => m.tip && m.at === at);
+  // Some engine tips end with the same question we already asked on the board.
+  if (previous && !error && text.endsWith(previous.text)) {
+    text = text.slice(0, -previous.text.length).trim();
+    if (!text) return;
+  }
+  const move = previous && previous === live.chat.at(-1) ? undefined : note.move;
+  live.chat.push({ role: 'coach', at, move, tip: true, text, error });
+  note.shown = true;
   if (playTab !== 'coach') live.unread = true;
-  syncReply(ply);
-}
-function syncReply(ply) {
-  const note = live.coaching?.[ply];
-  if (!note?.reply) return;
-  const msg = live.chat.find((m) => m.tip && m.at === ply + 1);
-  if (!msg) return;
-  // A predicted reply can differ from the move the training opponent chose.
-  msg.text = msg.text.replace(
-    /If your opponent plays [^,]+, what would you do next\?$/,
-    cap(side(other(live.side))) + ' played ' + note.reply + '. What would you do next?',
-  );
 }
 function conversation() {
   if (route === 'play') return live.chat;
@@ -1207,8 +1206,13 @@ function commitMove(m) {
   }
   if (c !== live.side && live.coaching?.[live.moves.length - 1]) {
     const ply = live.moves.length - 1;
-    live.coaching[ply].reply = m.san;
-    syncReply(ply);
+    const note = live.coaching[ply];
+    note.reply = m.san;
+    if (note.awaitingReply) {
+      delete note.awaitingReply;
+      if (scheduled(s.settings.coachMode, ply)) gameTip(ply, note.text);
+      else note.shown = false;
+    }
   }
   live.moves.push(m.lan);
   live.revision++;
