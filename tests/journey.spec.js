@@ -194,7 +194,8 @@ test('Slider adjusts mid-game, remembers the level, and defers quieter tips to e
   await slider.press('End');
   await expect(slider).toHaveAttribute('aria-valuetext', 'Every move');
   await notation(page, 'e4');
-  await expect(page.locator('.card.coach .cue')).toContainText('Discuss e4');
+  await expect(page.getByRole('log')).toContainText('Discuss e4');
+  await expect(page.locator('.card.coach .cue')).toHaveCount(0);
   await expect(page.locator('.status')).toContainText('Your move');
   await slider.press('Home');
   await expect(slider).toHaveAttribute('aria-valuetext', 'Major errors');
@@ -205,6 +206,8 @@ test('Slider adjusts mid-game, remembers the level, and defers quieter tips to e
     await expect(page.locator('.status')).toContainText('Your move');
     await expect(page.locator('.card.coach .cue')).toHaveCount(0);
   }
+  await expect(page.getByRole('log')).toContainText('Discuss e4');
+  await expect(page.getByRole('log')).not.toContainText('Discuss Nf3');
   await doAct(page, 'gameMenu');
   await doAct(page, 'resign');
   await expect(page.locator('.savedTips summary')).toContainText('2 tips');
@@ -218,7 +221,7 @@ test('Slider adjusts mid-game, remembers the level, and defers quieter tips to e
   chess.move('e4');
   chess.move('e5');
   await expect(page.locator('#review-board')).toHaveAttribute('data-fen', chess.fen());
-  await expect(page.locator('.sidepanel .cue')).toContainText('Discuss Nf3');
+  await expect(page.getByRole('log')).toContainText('Discuss Nf3');
 });
 
 test('An old coaching reply cannot interrupt play after a change of level or a takeback', async ({
@@ -264,13 +267,13 @@ test('Stockfish catches mate in one at minimum involvement and pauses only for t
   await doAct(page, 'playTab:settings');
   await page.check('#pauseOnError');
   await notation(page, 'g4');
-  await expect(page.locator('.card.coach .cue')).toContainText('Blunder');
-  await expect(page.locator('.card.coach .cue')).toContainText('mate');
+  await expect(page.getByRole('log')).toContainText('Blunder');
+  await expect(page.getByRole('log')).toContainText('mate');
   await expect(page.locator('.status')).toContainText('Paused');
   expect((await state(page)).live.moves).toEqual(['g2g4']);
   await doAct(page, 'undo');
   await page.locator('#involvement').press('End');
   await notation(page, 'e4');
   await expect(page.locator('.status')).toContainText('Your move');
-  await expect(page.locator('.card.coach .cue')).toContainText('e4 controls');
+  await expect(page.getByRole('log')).toContainText('e4 controls');
 });
