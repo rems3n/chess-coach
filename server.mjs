@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { analyzeFen } from './lib/stockfish.mjs';
 import { Chess } from 'chess.js';
 import { opponent, maiaReady } from './lib/opponent.mjs';
-import { inspect, teach, cue, explain, moveTip } from './lib/instructor.mjs';
+import { inspect, teach, cue, explain } from './lib/instructor.mjs';
+import { lesson } from './lib/live-lesson.mjs';
 import { intervention } from './public/coaching.js';
 import { analyzeGame } from './lib/game-analysis.mjs';
 import { initDb } from './lib/db.mjs';
@@ -297,6 +298,16 @@ const server = http.createServer(async (req, res) => {
             });
             const { shouldIntervene, error } = intervention(o.mode, o.history?.moves?.length || 0, d);
             const hint = cue(d, o.rating >= 1800);
+            const plan =
+              d.playedMove &&
+              lesson(d, {
+                error,
+                paused: error && o.paused === true,
+                recent: o.recent,
+                focus: o.focus,
+                confirmed: o.confirmed === true,
+                rating: o.rating,
+              });
             return send({
               decision: d,
               shouldIntervene,
@@ -305,10 +316,8 @@ const server = http.createServer(async (req, res) => {
               cpLoss: d.cpLoss,
               hint,
               explanation: explain(d),
-              prompt:
-                error || !d.playedMove || (!d.uncertain && d.classification === 'mistake')
-                  ? hint
-                  : moveTip(d),
+              lesson: plan,
+              prompt: plan?.text || hint,
             });
           }
         }

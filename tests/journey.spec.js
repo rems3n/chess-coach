@@ -275,5 +275,5 @@ test('Stockfish catches mate in one at minimum involvement and pauses only for t
   await page.locator('#involvement').press('End');
   await notation(page, 'e4');
   await expect(page.locator('.status')).toContainText('Your move');
-  await expect(page.getByRole('log')).toContainText('e4 controls');
+  await expect(page.getByRole('log').locator('.msg.coach').last()).toContainText('2. e4');
 });

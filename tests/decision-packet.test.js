@@ -66,3 +66,12 @@ test('decision packet includes the fields required by coaching workflow', () => 
   assert.ok(Array.isArray(packet.comparison.playedContinuation));
   assert.ok(packet.comparison.explanationGuardrail);
 });
+
+test('A change in the margin of an overwhelming loss does not trigger a new blunder', () => {
+  const cp = value => ({type:'cp',value});
+  const decide = (a,b) => buildDecisionPacket({
+    fen:start, topLines:[{score:cp(a),pv:['e2e4']}],playedUci:'d2d4',playedLine:{score:cp(b),pv:['d2d4']}
+  });
+  assert.equal(decide(-1244,-1807).classification,'already_lost');
+  assert.equal(decide(-127,-668).classification,'blunder');
+});

@@ -1,5 +1,6 @@
 import { courses, prepare, themeLabels, weekly, moveFeedback } from './study.js';
-import { levels, levelFor, scheduled, question } from './coaching.js';
+import { withReply, compose } from './lesson-chat.js';
+import { levels, levelFor } from './coaching.js';
 import { loadCache, writeCache, forgetCache } from './storage.js';
 import { foundations, syllabus, instruction } from './course.js';
 import { Chess } from './vendor/chess.js';
@@ -685,7 +686,10 @@ function positionKey() {
 const predictedReply = /If your opponent plays [^,]+, what would you do next\?$/;
 function withActualReply(text, reply) {
   if (!reply) return text;
-  return text.replace(predictedReply, cap(side(other(live.side))) + ' played ' + reply + '. What would you do next?');
+  return text.replace(
+    predictedReply,
+    cap(side(other(live.side))) + ' played ' + reply + '. What would you do next?',
+  );
 }
 function restoreGameChat() {
   if (live.chat) {
@@ -718,24 +722,58 @@ function restoreGameChat() {
     live.chat.push({ role: 'coach', at: h.length, text: live.cue });
   delete live.cue;
 }
+function teachingContext() {
+  const recent = live.chat
+    .filter((m) => m.tip)
+    .slice(-6)
+    .map((m) => ({
+      topic: m.topic,
+      question: m.text.includes('?'),
+    }));
+  return {
+    recent,
+    focus: prof.focus,
+    confirmed: !!prof.focusRow?.confirmed,
+    rating: prof.currentRating || 1500,
+  };
+}
+async function publishLesson(ply) {
+  const game = live,
+    note = game.coaching?.[ply];
+  if (!note?.pendingLesson || note.shown || game.result) return;
+  const { plan, mode } = note.pendingLesson;
+  if (!note.reply && plan.priority < 300) return;
+  delete note.pendingLesson;
+  const ctx = teachingContext();
+  let result = note.reply
+    ? withReply(
+        plan,
+        liveBoard(),
+        game.start,
+        game.moves,
+        ctx.recent.slice(-3).some((x) => x.question),
+      )
+    : plan;
+  if (globalThis.LanguageModel) result = await compose(result, ctx);
+  if (
+    live !== game ||
+    game.result ||
+    game.coaching[ply] !== note ||
+    game.moves.length > ply + 2 ||
+    mode !== (s.settings.coachMode || 'normal') ||
+    note.shown
+  )
+    return;
+  note.text = result.text;
+  note.topic = result.topic;
+  note.source = result.source || 'engine';
+  gameTip(ply, note.text);
+  updatePlay();
+}
 function gameTip(ply, text, error = false) {
   const note = live.coaching[ply];
-  // Wait for the actual move before publishing a prediction-dependent follow-up.
-  // The initial question stays readable even if analysis finishes immediately.
-  if (!error && !note.reply && predictedReply.test(text)) {
-    note.awaitingReply = true;
-    return;
-  }
-  text = withActualReply(text, note.reply);
-  const at = ply + 1;
-  const previous = live.chat.findLast((m) => m.tip && m.at === at);
-  // Some engine tips end with the same question we already asked on the board.
-  if (previous && !error && text.endsWith(previous.text)) {
-    text = text.slice(0, -previous.text.length).trim();
-    if (!text) return;
-  }
-  const move = previous && previous === live.chat.at(-1) ? undefined : note.move;
-  live.chat.push({ role: 'coach', at, move, tip: true, text, error });
+  if (note.shown || !text) return;
+  live.chat.push({ role: 'coach', at: ply + 1, move: note.move, topic: note.topic, tip: true, text, error });
   note.shown = true;
   if (playTab !== 'coach') live.unread = true;
 }
@@ -952,7 +990,7 @@ function setup(fen, control = live.control) {
  )}</label></div>
  <small id="sessionDetail"></small>
  <label>Opponent${select('strength', [['s600', 'Training · introductory'], ['s1000', 'Training · developing'], ...[1350, 1450, 1600, 1800, 2000, 2300, 2600, 3000].map((n) => ['s' + n, 'Stockfish · ~' + n]), ...(engine?.maia ? [1100, 1500, 1900].map((n) => ['m' + n, 'Maia · ' + n + ' playing style']) : [])], (live.kind === 'maia' ? 'm' : 's') + live.elo)}</label>
- <small>Stockfish levels are approximate. Maia imitates common human moves at its training level.</small>
+ <small>Stockfish deliberately varies its moves. Its strength setting is approximate and uses a different scale from Chess.com and Lichess. Maia imitates human play.</small>
  ${clockPicker(control)}
  ${live.moves.length && !live.result ? '<small>The current game will be saved as unfinished.</small>' : ''}
  <button class="primary">Start game</button></form>`,
@@ -1020,7 +1058,7 @@ function tipText(note, analysis) {
   return note.text;
 }
 function savedTips(g) {
-  const tips = Object.entries(g.coaching || {}).filter(([, note]) => !note.shown);
+  const tips = Object.entries(g.coaching || {}).filter(([, note]) => !note.shown && note.text);
   if (!tips.length) return '';
   const analysis = new Map(g.analysis?.moves?.map((m) => [m.ply - 1, m]));
   const priority = { blunder: 3, mistake: 2, inaccuracy: 1 };
@@ -1042,7 +1080,12 @@ function play() {
     can = playing && b.turn() === c && !live.paused && !thinking && !gate;
   const row = (col, t) =>
     `<div class="player ${playing && col === b.turn() ? 'activeTurn' : ''}"><span class="disc ${side(col)}"></span><b>${t}</b><span class="note">${cap(side(col))}</span><strong data-clock="${col}">${clock(col)}</strong></div>`;
-  const foe = row(o, live.kind === 'maia' ? 'Maia ' + live.elo : 'Training opponent · ' + live.elo),
+  const foe = row(
+      o,
+      live.kind === 'maia'
+        ? 'Maia ' + live.elo
+        : 'Training opponent · ' + (live.elo >= 1320 ? 'Stockfish ~' : '') + (live.effectiveElo || live.elo),
+    ),
     me = row(c, 'You');
   const msg =
     live.reason ||
@@ -1104,7 +1147,7 @@ function finish(result, reason, analyze = true) {
   gate = null;
   const b = liveBoard(),
     white = live.side === 'w',
-    opp = (live.kind === 'maia' ? 'Maia ' : 'Stockfish ') + live.elo;
+    opp = (live.kind === 'maia' ? 'Maia ' : 'Stockfish ') + (live.effectiveElo || live.elo);
   if (live.moves.length) {
     const score =
       result === 'draw'
@@ -1200,7 +1243,7 @@ function commitMove(m) {
   if (c === live.side && live.type !== 'match') {
     (live.coaching ??= {})[live.moves.length] = {
       move: m.before.split(' ')[5] + (c === 'w' ? '. ' : '…') + m.san,
-      text: question(m),
+      text: '',
       shown: false,
     };
   }
@@ -1208,11 +1251,10 @@ function commitMove(m) {
     const ply = live.moves.length - 1;
     const note = live.coaching[ply];
     note.reply = m.san;
-    if (note.awaitingReply) {
-      delete note.awaitingReply;
-      if (scheduled(s.settings.coachMode, ply)) gameTip(ply, note.text);
-      else note.shown = false;
-    }
+    if (note.pendingLesson)
+      queueMicrotask(() => {
+        if (live.coaching?.[ply] === note) publishLesson(ply);
+      });
   }
   live.moves.push(m.lan);
   live.revision++;
@@ -1257,6 +1299,7 @@ async function maybeReply() {
       .moves({ verbose: true })
       .find((x) => x.lan === r.move);
     if (!m) throw Error('Invalid reply');
+    if (Number.isFinite(r.effectiveElo)) live.effectiveElo = r.effectiveElo;
     commitMove(m);
   } catch {
     if (id === live.id && rev === live.revision && thinking === ctrl) problem = 'Reply unavailable.';
@@ -1298,9 +1341,6 @@ async function playerMove(m) {
     guided = !!s.settings.pauseOnError && !['assessment', 'ask_only'].includes(mode),
     id = live.id,
     rev = live.revision;
-  if (note && scheduled(mode, ply)) {
-    gameTip(ply, note.text);
-  }
   if (guided) gate = rev;
   updatePlay();
   if (!guided) maybeReply();
@@ -1312,7 +1352,8 @@ async function playerMove(m) {
       lastMoveUci: m.lan,
       lastMoveSan: m.san,
       mode,
-      rating: prof.currentRating || 1500,
+      ...teachingContext(),
+      paused: guided,
       retryContext: original,
     });
     // An undo followed by the same move must not inherit an earlier request.
@@ -1326,7 +1367,11 @@ async function playerMove(m) {
     }
     if (r.shouldIntervene && r.prompt) {
       if (error) live.marks.push(ply);
-      gameTip(ply, error ? cap(r.classification) + ' · ' + r.prompt : r.prompt, error);
+      note.topic = r.lesson?.topic;
+      if (!error && r.lesson) {
+        note.pendingLesson = { plan: r.lesson, mode };
+        publishLesson(ply);
+      } else gameTip(ply, error ? cap(r.classification) + ' · ' + r.prompt : r.prompt, error);
       if (error && guided && gate === rev && s.settings.pauseOnError) {
         playTab = 'coach';
         live.unread = false;
@@ -1334,7 +1379,7 @@ async function playerMove(m) {
       }
     }
   } catch {
-    // The local question remains available until full-game analysis runs.
+    // Keep playing if analysis is offline. Never substitute a made-up warning.
     if (id === live.id && !live.result && live.coaching?.[ply] === note) note.shown = false;
   } finally {
     if (id === live.id && !live.result && live.coaching?.[ply] === note) {

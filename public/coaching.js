@@ -24,14 +24,3 @@ export function intervention(mode, ply, d) {
       (mode === 'guided' && d.classification === 'inaccuracy'));
   return { shouldIntervene: error || scheduled(mode, ply), error };
 }
-
-// Available immediately, including when analysis is delayed or on request only.
-export function question(m) {
-  if (m.san.endsWith('#')) return 'Which pieces cover the king’s escape squares?';
-  if (m.san.endsWith('+')) return 'Which legal reply to the check is strongest?';
-  if (m.san.startsWith('O-O')) return 'How could your opponent open a file near your king?';
-  if (m.captured) return 'Count attackers and defenders on ' + m.to + '. Who wins a trade there?';
-  if (m.piece === 'p') return 'Which squares did your pawn stop defending when it left ' + m.from + '?';
-  if (m.piece === 'k') return 'Which checks are possible with your king on ' + m.to + '?';
-  return 'Did you leave anything undefended by moving off ' + m.from + '?';
-}
