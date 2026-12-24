@@ -4,7 +4,7 @@ const svg = (n) => `<svg aria-hidden="true"><use href="/landing/icons.svg#${n}"/
 const external = (route, text, style = 'cta') => `<a class="${style}" href="#/${route}">${text}</a>`;
 const signup = (text = 'Create account') => external('signup', text);
 const jump = (id, text, style = '') => `<button class="${style}" data-jump="${id}">${text}</button>`;
-const brand = `<button data-jump="top" class="brand"><span>${svg('chess-knight')}</span>Chess Coach</button>`;
+const brand = `<button data-jump="top" class="brand"><img src="/mark.svg" width="32" height="32" alt="">Chess Coach</button>`;
 function nav(links, cta = 'Get started') {
   return `<div id="top" class="bar wrap">${brand}<nav>${links.map(([id, t]) => jump(id, t)).join('')}</nav><div>${external('login', 'Sign in', 'signin')}${signup(cta)}</div></div>`;
 }
@@ -50,7 +50,7 @@ export const landing = () => `
 <section id="method" class="walk wrap">
  <div><div class="slug">Game review</div>
   <h2>Use your own games.</h2>
-  <p>Import a game from Chess.com or upload a PGN file. Stockfish checks your moves. Your coach finds mistakes you make often.</p>
+  <p>Import a Chess.com game or a PGN. Retry a move you missed, then see how often you make the same kind of mistake in later games without hints.</p>
   ${external('analyze', 'Import a game', 'solid')}
  </div>
  <div class="lessonbook">

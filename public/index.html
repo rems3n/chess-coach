@@ -6,30 +6,29 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#113d35" />
+    <meta name="theme-color" content="#ffffff" />
     <style>
       body {
         margin: 0;
       }
       html:has(#startup) {
-        background: #063f33;
+        background: var(--paper, white);
       }
       #startup {
         display: grid;
         place-content: center;
         min-height: 100dvh;
-        color: #dcfd64;
-        background: #063f33;
-      }
-      #startup svg {
-        width: 46px;
-        height: 46px;
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 1.8;
+        color: #3554ed;
+        background: var(--paper, white);
       }
     </style>
     <script>
+      try {
+        if (localStorage.getItem('coach:appearance') === 'dark') {
+          document.documentElement.dataset.theme = 'dark';
+          document.querySelector('meta[name="theme-color"]').content = '#10131c';
+        }
+      } catch {}
       if (document.documentElement.dataset.guest === 'true' && !location.hash) {
         for (const href of ['/landing/live.js', '/landing/simulation.js', '/vendor/chess.js']) {
           const link = document.createElement('link');
@@ -39,7 +38,7 @@
         }
       }
     </script>
-    <link rel="icon" href="/vendor/knight.svg" />
+    <link rel="icon" href="/mark.svg" />
     <link rel="manifest" href="/manifest.json" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Chess Coach</title>
@@ -57,7 +56,7 @@
     <template id="landing-view"><!--LANDING--></template>
     <template id="session-start">
       <div id="startup" role="status" aria-label="Opening Chess Coach">
-        <svg aria-hidden="true"><use href="/landing/icons.svg#chess-knight" /></svg>
+        <img src="/mark.svg" width="46" height="46" alt="" />
       </div>
     </template>
     <div id="app"></div>

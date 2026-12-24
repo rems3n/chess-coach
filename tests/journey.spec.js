@@ -24,7 +24,7 @@ test('Timed match as Black, tap-to-move, reload and PGN review', async ({ page }
   await doAct(page, 'setup');
   await page.selectOption('#type', 'match');
   await page.selectOption('#color', 'b');
-  await page.selectOption('#timeControl', '10+5');
+  await page.getByRole('radio', { name: '10+5', exact: true }).check();
   await page.click('#setup button');
   await expect(page.locator('.status')).toContainText('Your move');
   await expect(page.locator('#coachInput')).toHaveCount(0);

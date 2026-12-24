@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- Shared silhouettes for the five main destinations. -->
+  <symbol id="home" viewBox="0 0 24 24">
+    <path fill="currentColor" d="M2 10a3 3 0 0 1 1.2-2.4l7-5.2a3 3 0 0 1 3.6 0l7 5.2A3 3 0 0 1 22 10v9a3 3 0 0 1-3 3h-4v-7a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v7H5a3 3 0 0 1-3-3Z"/>
+  </symbol>
+  <symbol id="play" viewBox="0 0 24 24">
+    <path fill="currentColor" fill-rule="evenodd" d="M6 18q0-3 4-6l2-3-7 4-3-3 6-7V0l4 2q8 1 8 16ZM6 20h14l1.5 3h-17ZM7 7l3-1-1 2H7Z"/>
+  </symbol>
+  <symbol id="analyze" viewBox="0 0 24 24">
+    <path stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none" d="M17 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"/>
+    <path fill="currentColor" d="M6.5 6.5h4v4h-4zm4 4h4v4h-4z"/>
+  </symbol>
+  <symbol id="train" viewBox="0 0 24 24">
+    <path fill="currentColor" d="M1 4q4-2 10 1v16q-6-3-10-1Zm22 0v16q-4-2-10 1V5q6-3 10-1Z"/>
+    <path fill="var(--page-color,white)" opacity=".8" d="M4 8l5 1v1.6l-5-1zm0 4 5 1v1.6l-5-1z"/>
+  </symbol>
+  <symbol id="progress" viewBox="0 0 24 24">
+    <g fill="currentColor"><rect x="2" y="13" width="5" height="9" rx="1.5" opacity=".65"/><rect x="9.5" y="8" width="5" height="14" rx="1.5" opacity=".82"/><rect x="17" y="2" width="5" height="20" rx="1.5"/></g>
+  </symbol>
+  <!-- Study illustrations -->
+  <symbol id="book-open" viewBox="0 0 84 64">
+    <path fill="#b1c4ff" d="M5 9h22v22H5zm22 22h22v22H27zM49 9h22v22H49z"/>
+    <path fill="#385de5" d="M34 49q0-8 10-15l5-8-17 10-8-7 15-17V4l10 6q20 3 20 39ZM34 53h35l4 7H30Z"/>
+    <path fill="#132472" d="M49 10q20 3 20 39H59q5-23-10-39"/>
+    <path fill="white" d="m36 22 9-4-3 5h-6z"/>
+    <path fill="#ffba39" d="m13 36 2 7 7 2-7 2-2 7-2-7-7-2 7-2Z"/>
+  </symbol>
+  <symbol id="flag" viewBox="0 0 84 64">
+    <circle fill="#ffdc81" cx="39" cy="34" r="27"/>
+    <path fill="#ee8733" d="M20 53q4-8 5-14a10 10 0 1 1 12 0q0 6 5 14zM19 55h23l2 5H17z"/>
+    <path stroke="#502c74" stroke-width="5" d="M55 3v16M48 10h14"/>
+    <path fill="#502c74" d="M44 51q-1-9-6-17C29 18 48 13 55 23c7-10 26-5 17 11q-5 8-6 17ZM43 54h24l3 6H40Z"/>
+    <path fill="#955aca" d="M55 23q12-12 18 0c4 8-6 14-7 28h-9q6-16-2-28"/>
+    <path fill="none" stroke="#fff2d4" stroke-width="3" d="M44 32q-3-8 5-6"/>
+  </symbol>
+  <symbol id="puzzle" viewBox="0 0 84 64">
+    <g transform="rotate(-12 42 32)">
+      <path fill="#cdb8ff" d="M9 7h50v50H9z"/>
+      <path fill="#7344cf" d="M21 16h13a8 8 0 1 1 14 0h14v13a8 8 0 1 1 0 14v14H48a8 8 0 1 0-14 0H21V43a8 8 0 1 0 0-14Z"/>
+      <path fill="#a581f1" d="M21 16h13a8 8 0 1 1 14 0h14L29 50l-8 7V43a8 8 0 1 0 0-14Z"/>
+    </g>
+    <path fill="#ffac33" d="m65 1 3 8 8 3-8 3-3 8-3-8-8-3 8-3Z"/>
+  </symbol>
+</svg>

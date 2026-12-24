@@ -253,17 +253,17 @@ footer nav {
   }
 }
 .coach {
-  --ink: #092e26;
-  --paper: #faf8ea;
-  --muted: #354c45;
-  --btn: #dcfd64;
-  --contrast: #0c331c;
-  --accent: #145741;
-  --rule: #bac7b8;
+  --ink: #151e37;
+  --paper: #ffffff;
+  --muted: #515d76;
+  --btn: #ffcd5f;
+  --contrast: #161e38;
+  --accent: #294ad6;
+  --rule: #d7deec;
   --head: Display, 'Arial Narrow', sans-serif;
   --code: Score, monospace;
-  --warm: #fffbed;
-  --deep: #063f33;
+  --warm: #ffffff;
+  --deep: #182858;
   --red: #d73117;
   background-color: var(--paper);
 }
@@ -272,7 +272,7 @@ footer nav {
 }
 .field {
   background:
-    radial-gradient(ellipse at 77% 40%, #20755666, transparent 58%), linear-gradient(120deg, #042f29, #075440);
+    radial-gradient(ellipse at 77% 40%, #375cf899, transparent 58%), linear-gradient(120deg, #101939, #1c3071);
   color: var(--warm);
   position: relative;
   isolation: isolate;
@@ -292,14 +292,14 @@ footer nav {
   opacity: 0.115;
 }
 .field:after {
-  background: conic-gradient(from 90deg, #d4ffac0d 25%, transparent 0 50%, #d4ffac0d 0 75%, transparent 0)
+  background: conic-gradient(from 90deg, #d1dcff0f 25%, transparent 0 50%, #d1dcff0f 0 75%, transparent 0)
     center/190px 190px;
   mask-image: linear-gradient(110deg, transparent 26%, #000 80%);
   transform: rotate(-14deg) scale(1.5);
   transform-origin: 85% 45%;
 }
 .coach .bar {
-  border-bottom: 1px solid #d6f0cb40;
+  border-bottom: 1px solid #e1ebff40;
   height: 80px;
 }
 .coach .brand {
@@ -369,7 +369,7 @@ footer nav {
 .pitch p {
   font-size: clamp(18px, 1.56cqw, 22px);
   line-height: 1.46;
-  color: #edf7e8;
+  color: #ecf0ff;
   margin-block: 30px 34px;
   max-width: 435px;
 }
@@ -403,7 +403,7 @@ footer nav {
 }
 .pitch small {
   display: block;
-  color: #d1e3d7;
+  color: #d8e0ff;
   font-size: 14px;
   margin-top: 15px;
 }
@@ -464,11 +464,11 @@ footer nav {
 }
 .desk {
   position: relative;
-  border: 7px solid #f9f5d9;
+  border: 7px solid #fafbff;
   border-radius: 9px;
   box-shadow:
-    0 6px 0 #b8b79e,
-    0 10px 0 #072d23,
+    0 6px 0 #adbadd,
+    0 10px 0 #101939,
     0 22px 38px #021e2180;
 }
 .desk:before {
@@ -489,15 +489,15 @@ footer nav {
   aspect-ratio: 1;
   position: relative;
   isolation: isolate;
-  background: #f5f2d9;
+  background: #edf1f7;
 }
 .tile {
   position: relative;
-  color: #426a52;
+  color: #384d74;
 }
 .tile.dark {
-  background: #7fb193;
-  color: #f9fae8;
+  background: #7995bc;
+  color: #ffffff;
 }
 .tile small,
 .tile i {
@@ -540,13 +540,13 @@ footer nav {
   z-index: 2;
 }
 .tile.lastSq {
-  box-shadow: inset 0 0 0 55px #e4fd5059;
+  box-shadow: inset 0 0 0 55px #ffcd5f8a;
 }
 #lesson:is([data-scene='3'], [data-scene='6']) :is([data-sq='f6'], [data-sq='d7'], [data-sq='d5']) {
   cursor: pointer;
 }
 #lesson:is([data-scene='3'], [data-scene='6']) :is([data-sq='f6'], [data-sq='d7'], [data-sq='d5']):hover {
-  background: #d9fc75;
+  background: #ffcd5f;
 }
 #notes,
 .arrows,
@@ -596,7 +596,7 @@ footer nav {
   z-index: 5;
   font: 650 19px DM;
   box-shadow:
-    0 4px 0 #062e25,
+    0 4px 0 #0c1434,
     0 8px 20px #06231b44;
   max-width: 47%;
   white-space: nowrap;
@@ -609,7 +609,7 @@ footer nav {
   margin-bottom: 3px;
 }
 #lesson:is([data-scene='1'], [data-scene='2']) .move {
-  background: #102b23;
+  background: #101939;
   color: var(--warm);
   box-shadow:
     0 4px 0 #021e17,
@@ -629,7 +629,7 @@ footer nav {
   color: var(--ink);
   border-radius: 4px 21px 21px;
   box-shadow:
-    0 5px 0 #062e20,
+    0 5px 0 #0c1434,
     0 15px 30px #02201844;
   z-index: 4;
   align-self: flex-start;
@@ -656,7 +656,7 @@ footer nav {
   letter-spacing: 0.03em;
   font-weight: 400;
   font-size: 12px;
-  color: #176345;
+  color: #294ad6;
 }
 #lesson:is([data-scene='0'], [data-scene='1'], [data-scene='2'], [data-scene='5'], [data-scene='7'])
   .verdict {
@@ -677,7 +677,7 @@ footer nav {
 #tryNow {
   gap: 7px;
   font-size: 15px;
-  color: #07533b;
+  color: #2545be;
   text-decoration: underline;
   text-underline-offset: 4px;
   font-weight: 700;
@@ -695,7 +695,7 @@ footer nav {
   justify-content: center;
   padding: 7px 13px;
   border-radius: 7px;
-  border: 1px solid #94a599;
+  border: 1px solid #8798b7;
   font-size: 15px;
   font-weight: 720;
   min-height: 40px;
@@ -714,7 +714,7 @@ footer nav {
   border-color: transparent;
 }
 #answers [data-pick='hint']:not(:hover) {
-  color: #416054;
+  color: #4e5d7b;
 }
 .coach h2 {
   font-size: clamp(40px, 4.7cqw, 72px);
@@ -793,7 +793,7 @@ footer nav {
   color: var(--btn);
 }
 .pace > .wrap > div:first-child p {
-  color: #dfeee2;
+  color: #e2e8ff;
 }
 .settingsPreview {
   color: var(--ink);
@@ -812,7 +812,7 @@ footer nav {
 .coachNote {
   gap: 13px;
   margin-top: 22px;
-  background: #e1efdb;
+  background: #edf1ff;
   border-radius: 3px 16px 16px;
   padding: 16px;
 }
@@ -1149,7 +1149,7 @@ footer nav {
   cursor: default;
 }
 .replaybuttons button:not(:disabled):hover {
-  background: #dbe9cb;
+  background: #e2e8ff;
 }
 .replaybuttons #fullPlay {
   background: var(--ink);
@@ -1193,7 +1193,7 @@ footer nav {
   border-top: 1px solid var(--rule);
   padding-top: 14px;
   margin-top: 8px;
-  color: #48695a;
+  color: #4e5d7b;
 }
 .reading small {
   display: block;
@@ -1205,7 +1205,7 @@ footer nav {
   min-height: 114px;
   line-height: 1.32;
   padding: 11px 13px;
-  background: #e4efdb;
+  background: #edf1ff;
   border-radius: 2px 14px 14px;
 }
 #reviewText b {
@@ -1277,7 +1277,7 @@ footer nav {
 #reviewText.scoreSheet {
   padding-left: 0;
   background: none;
-  color: #375446;
+  color: #475776;
 }
 .scoreLines {
   display: grid;
@@ -1285,16 +1285,16 @@ footer nav {
   font: 400 15px/1.65 var(--code);
 }
 .scoreLines span:nth-child(3n + 1) {
-  color: #687872;
+  color: #536383;
 }
 .scoreLines span:nth-last-child(-n + 3) {
-  color: #092e26;
+  color: #151e37;
   font-weight: 700;
 }
 .talkfoot .allMoves {
   font-size: 14px;
   font-weight: 650;
-  color: #245745;
+  color: #294ad6;
   margin-left: auto;
   min-height: 39px;
   text-decoration: underline;

@@ -11,6 +11,7 @@ import {
   hash,
   complete,
   fail,
+  pace,
   parseGame,
   replay,
   topics,
@@ -21,6 +22,7 @@ import {
   queue,
   drill,
   personal,
+  followUp,
   repertoire,
   issue,
 } from './training.js';
@@ -238,12 +240,14 @@ async function boot() {
   maybeReply();
   if (s.pending?.length) runJobs();
 }
+const symbol = (name) =>
+  `<svg aria-hidden="true" width="24" height="24"><use href="/symbols.svg#${name}"/></svg>`;
 const nav = [
-  ['home', 'Today', 'house'],
-  ['play', 'Play', 'chess-knight'],
-  ['analyze', 'Review', 'scan-eye'],
-  ['train', 'Train', 'graduation-cap'],
-  ['progress', 'Progress', 'chart-no-axes-combined'],
+  ['home', 'Today'],
+  ['play', 'Play'],
+  ['analyze', 'Review'],
+  ['train', 'Train'],
+  ['progress', 'Progress'],
 ];
 function go(page) {
   if (location.hash === '#/' + page) navigate();
@@ -301,14 +305,33 @@ const current = () =>
       : route;
 function frame(html) {
   const tabs = nav
-    .map(([id, t, i]) =>
-      act('go:' + id, t, current() === id ? 'active' : '', i, current() === id ? 'aria-current="page"' : ''),
+    .map(([id, t]) =>
+      act(
+        'go:' + id,
+        symbol(id) + t,
+        current() === id ? 'active' : '',
+        '',
+        current() === id ? 'aria-current="page"' : '',
+      ),
     )
     .join('');
   const name = user?.display_name || user?.email || 'Guest';
-  return `<div class="shell"><aside class="rail"><div class="brand">${icon('chess-knight')} Chess Coach</div><nav>${tabs}</nav>
- <div class="asideFoot">${link('profile', esc(name), '', 'circle-user-round')}<small>${user ? 'Personal workspace' : 'Local progress'}</small></div></aside>
- <main><header><div class="mobBrand">${icon('chess-knight')} Chess Coach</div><div class="crumb">${nav.find((x) => x[0] === current())?.[1] || 'Account'}${route === 'review' ? ' / Game analysis' : ''}</div><div class="tools">${view && route !== 'home' && !silent() ? act('ask', 'Ask coach', 'quiet', 'circle-help') : ''}${link('profile', user ? 'Profile' : 'Sign in', 'quiet', 'circle-user-round')}</div></header>
+  const brand = (cl) =>
+    `<a class="${cl}" href="#/home" aria-label="Chess Coach"><img width="36" height="36" src="/mark.svg" alt="">Chess Coach</a>`;
+  const theme = (compact) => {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    const label = dark ? 'Light mode' : 'Dark mode';
+    return act(
+      'appearance',
+      compact ? '' : label,
+      'appearance quiet',
+      dark ? 'sun' : 'moon',
+      `aria-label="${label}"`,
+    );
+  };
+  return `<div class="shell"><aside class="rail">${brand('brand')}<nav aria-label="Main">${tabs}</nav>
+ <div class="asideFoot">${theme(false)}${link('profile', '<span>' + esc(name) + '<small>' + (user ? 'Profile' : 'Profile & sign in') + '</small></span>', current() === 'profile' ? 'active' : '', 'circle-user-round')}</div></aside>
+ <main><header>${brand('mobBrand')}<div class="tools">${theme(true)}${act('go:profile', '', 'quiet', 'circle-user-round', 'aria-label="Profile"')}</div></header>
  <div class="page ${view && route !== 'home' ? 'hasBoard' : ''}">${html}</div></main><nav class="mobile">${tabs}</nav></div>`;
 }
 function positionDescription(b) {
@@ -537,7 +560,7 @@ function weeklyPlan() {
     ${act(action, label, 'text', 'arrow-right')}</div>`;
   return `<section class="card week"><div class="row"><h2>Last 7 days</h2>${link('progress', 'See progress', 'text', 'chart-no-axes-combined')}</div>
     <div class="columns">${meter('Practice days', w.days, w.daysGoal, 'go:tactics', 'Choose puzzles')}
-    ${meter('Unassisted games', w.games, w.gamesGoal, 'assessment', 'Play ' + (s.track === 'rapid' ? '10 min' : '5 min'))}</div>
+    ${meter('Unassisted games', w.games, w.gamesGoal, 'assessment', 'Play ' + (s.track === 'rapid' ? '15+10' : '3+2'))}</div>
     <p class="fine">Complete a puzzle or lesson to count a day. Games count after analysis in ${s.track}, without coaching or takebacks.</p></section>`;
 }
 function planDescription() {
@@ -578,9 +601,31 @@ function shortcuts() {
   ${tile('go:endgames', 'flag', 'Endgames', 'Practice mates, pawns and rooks.')}
   ${tile('go:tactics', 'puzzle', 'Puzzles', 'Choose a theme or revisit a mistake.')}</div></section>`;
 }
+function replayCard() {
+  const follow = followUp(s, prof);
+  if (!follow) return '';
+  const { card, game, skill, since, later, misses } = follow;
+  const b = new Chess(card.fen),
+    color = side(b.turn());
+  const match = s.games.indexOf(game);
+  const games = new Set(later.map((x) => x.g.id)).size;
+  const message = !since
+    ? 'Can you find a better move? Try the position with your coach, then see how you handle this skill in later games.'
+    : later.length
+      ? `Since practice, you missed ${misses} of ${later.length} decisions for this skill in ${games} unassisted ${s.track} game${games === 1 ? '' : 's'}. ${later.length < 10 ? 'Still a small sample.' : ''}`
+      : `No new decisions for this skill yet. Play an unassisted ${s.track} match or import a newer game for review.`;
+  return `<section class="card followUp">${positionDiagram(b, color)}
+    <div><div class="overline">From your games · ${cap(s.track)}</div>
+      <h2>${topics[skill][0]}</h2>
+      <b>vs. ${esc(game.opponent)} · Move ${b.moveNumber()} · ${cap(color)} to play</b>
+      <p>${message}</p>
+      <div class="line">${act('replayDecision:' + match + ':' + card.ply, 'Retry position', 'outline', 'rotate-ccw')}
+      ${since ? act('assessment', 'Play a match', 'text', 'swords') : act('example:' + match + ':' + (card.ply - 1), 'View game', 'text', 'chevron-right')}</div>
+    </div></section>`;
+}
 function home() {
   return `<section class="welcome row"><div><div class="overline">${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div><h1>${user?.display_name ? 'Welcome, ' + esc(user.display_name.split(' ')[0]) : 'Your training'}</h1></div>${trackPicker()}</section>
-  ${planCard(true)}${resumes()}${shortcuts()}${stats()}
+  ${planCard(true)}${resumes()}${replayCard()}${shortcuts()}${stats()}
   <div class="line">${link('analyze', 'Import games', 'outline', 'import')}${!prof.currentRating ? act('intro', 'Learn the rules', 'outline', 'book-open') + act('preset', 'Set up my 1800 plan', 'outline', 'target') : ''}</div>`;
 }
 function train() {
@@ -598,7 +643,7 @@ function train() {
 function tile(a, i, h, p) {
   return act(
     a,
-    `<span class="tileIcon">${icon(i)}</span><strong>${esc(h)}</strong><span>${esc(p)}</span>`,
+    `<span class="tileIcon">${['book-open', 'flag', 'puzzle'].includes(i) ? symbol(i) : icon(i)}</span><strong>${esc(h)}</strong><span>${esc(p)}</span>`,
     'tile',
   );
 }
@@ -711,7 +756,7 @@ function bubble(m) {
 }
 function coach() {
   const msgs = conversation();
-  return `<div class="coachBody"><div class="row"><b>Board coach</b>${act('speak', 'Listen', 'quiet', 'volume-2')}</div><div class="feed" role="log" aria-label="Coach conversation" aria-live="polite">
+  return `<div class="coachBody"><div class="row"><b class="coachName">${icon('messages-square')}Board coach</b>${act('speak', 'Listen', 'quiet', 'volume-2')}</div><div class="feed" role="log" aria-label="Coach conversation" aria-live="polite">
  ${msgs.length ? msgs.map(bubble).join('') : `<div class="msg coach">${route === 'play' ? 'Play a move or ask me to compare candidates.' : 'Ask about a move, a threat or a specific square.'}</div>`}${inExercise() && session.loading ? '<div class="msg coach">Checking your move…</div>' : ''}</div>
  <form class="compose" id="askForm">${act('mic', '', 'round', 'mic', 'type="button" aria-label="Dictate"')}<input type="text" id="coachInput" aria-label="Ask about the position" placeholder="Ask about this position…" autocomplete="off"><button class="primary">Send</button></form></div>`;
 }
@@ -845,15 +890,55 @@ let thinking,
   problem = '',
   retry = null,
   playTab = 'coach';
-function setup(fen) {
+const presets = [
+  ['Bullet', ['1+0', '1+1', '2+1']],
+  ['Blitz', ['3+0', '3+2', '5+0', '5+3', '5+5']],
+  ['Rapid', ['10+0', '10+5', '15+10', '30+0', '30+20']],
+  ['Classical', ['45+15', '60+0', '90+30']],
+  ['Other', ['0', 'custom']],
+];
+function clockPicker(control) {
+  const custom = !presets.some(([, times]) => times.includes(control));
+  const [base, inc] = (control === '0' ? '10+5' : control).split('+').map(Number);
+  const choice = (time) =>
+    `<label><input type="radio" name="clock" value="${time}" ${time === (custom ? 'custom' : control) ? 'checked' : ''}><span>${time === '0' ? 'Untimed' : time === 'custom' ? 'Custom' : time}</span></label>`;
+  return `<fieldset id="timeControl"><legend>Time control</legend>
+    <small>Minutes per side + seconds added after each move</small>
+    ${presets.map(([label, times]) => `<div class="clockRow"><b>${label}</b>${times.map(choice).join('')}</div>`).join('')}
+    <fieldset id="customClock" ${custom ? '' : 'disabled hidden'}>
+      <label>Minutes<input id="base" type="number" required min="1" max="180" value="${base}"></label>
+      <label>Seconds per move<input id="inc" type="number" required min="0" max="180" value="${inc}"></label>
+    </fieldset>
+    <output id="clockDetail" aria-live="polite"></output></fieldset>`;
+}
+function selectedTime() {
+  const chosen = $('#setup').elements.clock.value;
+  return chosen === 'custom' ? Number($('#base').value) + '+' + Number($('#inc').value) : chosen;
+}
+function explainClock() {
+  const custom = $('#setup').elements.clock.value === 'custom';
+  $('#customClock').hidden = $('#customClock').disabled = !custom;
+  const [base, inc] = selectedTime().split('+').map(Number);
+  $('#clockDetail').textContent =
+    custom && (!$('#base').validity.valid || !$('#inc').validity.valid)
+      ? 'Use 1–180 minutes and 0–180 seconds.'
+      : !base
+        ? 'Play at your own pace.'
+        : cap(pace(base * 60 + '+' + inc)) +
+          ' · ' +
+          base +
+          ' min per side' +
+          (inc ? ' + ' + inc + ' sec per move' : ' · no increment');
+}
+function setup(fen, control = live.control) {
   dialog(
     'New game',
     `<form id="setup" class="stack">
- <label>Session${select(
+ <div class="setupPair"><label>Session${select(
    'type',
    [
-     [fen ? 'position' : 'practice', fen ? 'Play this position' : 'Practice · hints and takebacks'],
-     ['match', 'Match · silent assessment'],
+     [fen ? 'position' : 'practice', fen ? 'From position' : 'Practice'],
+     ['match', 'Match'],
    ],
    fen ? 'position' : 'practice',
  )}</label>
@@ -865,17 +950,24 @@ function setup(fen) {
      ['random', 'Random'],
    ],
    fen ? new Chess(fen).turn() : live.side,
- )}</label>
+ )}</label></div>
+ <small id="sessionDetail"></small>
  <label>Opponent${select('strength', [['s600', 'Training · introductory'], ['s1000', 'Training · developing'], ...[1350, 1450, 1600, 1800, 2000, 2300, 2600, 3000].map((n) => ['s' + n, 'Stockfish · ~' + n]), ...(engine?.maia ? [1100, 1500, 1900].map((n) => ['m' + n, 'Maia · ' + n + ' playing style']) : [])], (live.kind === 'maia' ? 'm' : 's') + live.elo)}</label>
  <small>Stockfish levels are approximate. Maia imitates common human moves at its training level.</small>
- <label>Clock${select(
-   'timeControl',
-   ['0', '3+0', '5+0', '10+0', '10+5', '15+10', '30+0'].map((n) => [n, n === '0' ? 'Untimed' : n]),
-   live.control,
- )}</label>
+ ${clockPicker(control)}
  ${live.moves.length && !live.result ? '<small>The current game will be saved as unfinished.</small>' : ''}
  <button class="primary">Start game</button></form>`,
   );
+  const sessionDetail = () => {
+    $('#sessionDetail').textContent =
+      $('#type').value === 'match'
+        ? 'Play without hints or takebacks. Review with your coach afterward.'
+        : 'Ask for hints, retry moves and choose how often you get feedback.';
+  };
+  $('#type').onchange = sessionDetail;
+  sessionDetail();
+  $('#timeControl').oninput = explainClock;
+  explainClock();
   $('#setup').onsubmit = (e) => {
     e.preventDefault();
     const q = $('#strength').value,
@@ -885,7 +977,7 @@ function setup(fen) {
       side: $('#color').value,
       kind: q[0] === 'm' ? 'maia' : 'stockfish',
       elo: Number(q.slice(1)),
-      control: $('#timeControl').value,
+      control: selectedTime(),
       start: fen,
     });
     if (live.moves.length && !live.result) finish('unfinished', 'Saved', false);
@@ -968,7 +1060,7 @@ function play() {
               : 'Your move'
             : 'Waiting for reply');
   const h = b.history();
-  return `<div class="row compact"><h1>${cap(live.type)}</h1><div class="line">${act('setup', 'New game', 'outline', 'plus')}${act('gameMenu', 'Options', 'quiet', 'settings-2')}</div></div>
+  return `<div class="row compact"><h1>${cap(live.type)}${live.control === '0' ? '' : `<span class="clockLabel">${esc(live.control)}</span>`}</h1><div class="line">${act('setup', 'New game', 'primary', 'plus')}${act('gameMenu', 'Options', 'quiet', 'settings-2')}</div></div>
  <section class="workspace"><article class="boardCard">${flipped ? me : foe}${board('play-board', b, c, can ? playerMove : null)}${flipped ? foe : me}
  <div class="line controls">${!silent() ? act('undo', 'Undo / Try again', 'quiet', 'rotate-ccw', !playing || !h.length || s.settings.allowTakebacks === false || !b.history({ verbose: true }).some((x) => x.color === c) ? 'disabled' : '') : ''}${act('flip', 'Flip', 'quiet', 'flip-vertical-2')}${act('notation', 'Move', 'quiet', 'list-checks')}
  ${!silent() && playing ? act('pause', live.paused ? 'Resume' : 'Pause', 'quiet', live.paused ? 'play' : 'pause') : ''}</div>
@@ -1066,7 +1158,9 @@ function finish(result, reason, analyze = true) {
       endTime: now() / 1000,
       marks: live.marks,
       coaching: live.coaching,
-      timeClass: !min ? 'practice' : min < 10 ? 'blitz' : 'rapid',
+      timeClass: min ? pace(min * 60 + '+' + inc) : 'practice',
+      timeControl: min ? min * 60 + '+' + inc : '-',
+      clockLabel: live.control,
     };
     s.games.unshift(record);
     if (analyze && b.history({ verbose: true }).some((m) => m.color === live.side)) enqueue([record]);
@@ -1291,7 +1385,7 @@ function status(g) {
 function gameRow(g) {
   return act(
     'open:' + s.games.indexOf(g),
-    `<span class="disc ${g.color === 'black' ? 'black' : 'white'}"></span><span><strong>${esc(g.opponent)}</strong><small>${esc(cap(g.timeClass || 'game'))} · ${esc(g.result)}${g.assisted ? ' · assisted' : ''}</small></span><small>${esc(status(g))}</small>${icon('chevron-right')}`,
+    `<span class="disc ${g.color === 'black' ? 'black' : 'white'}"></span><span><strong>${esc(g.opponent)}</strong><small>${esc(cap(g.timeClass || 'game'))}${g.clockLabel && g.clockLabel !== '0' ? ' ' + esc(g.clockLabel) : ''} · ${esc(g.result)}${g.assisted ? ' · assisted' : ''}</small></span><small>${esc(status(g))}</small>${icon('chevron-right')}`,
     'listrow',
   );
 }
@@ -1638,7 +1732,7 @@ function account() {
 }
 function entry(create) {
   return `<main class="entry">
-  <a href="/" class="entryBrand">${icon('chess-knight')}Chess Coach</a>
+  <a href="/" class="entryBrand"><img src="/mark.svg" width="36" height="36" alt="">Chess Coach</a>
   <form id="accountForm" class="stack">
    <h1>${create ? 'Create your account' : 'Sign in'}</h1>
    ${create ? '<p>Save your games and track your progress for free.</p>' : ''}
@@ -1729,10 +1823,12 @@ function tactics() {
     <p class="fine">${fmt(bank.length)} positions from the <a href="https://database.lichess.org/#puzzles">Lichess open puzzle database</a>. Puzzle difficulty is separate from your game rating.</p>`;
 }
 function diagram(c) {
-  const b = new Chess(prepare(c).diagram);
+  return positionDiagram(new Chess(prepare(c).diagram), c.color);
+}
+function positionDiagram(b, color) {
   const names = { r: 'rook', b: 'bishop', n: 'knight', k: 'king', q: 'queen', p: 'pawn' };
   const squares = b.board().flat();
-  if (c.color === 'black') squares.reverse();
+  if (color === 'black') squares.reverse();
   return (
     '<div aria-hidden="true" class="cg-wrap miniature">' +
     squares
@@ -1817,15 +1913,17 @@ function setKey(q) {
   return (
     q.track +
     ':' +
-    (q.course
-      ? 'course-' + q.course
-      : q.filter === 'mix'
-        ? 'mix'
-        : q.opening
-          ? 'repertoire'
-          : q.filter === 'intro'
-            ? 'intro'
-            : 'puzzles')
+    (q.filter === 'decision'
+      ? 'decision'
+      : q.course
+        ? 'course-' + q.course
+        : q.filter === 'mix'
+          ? 'mix'
+          : q.opening
+            ? 'repertoire'
+            : q.filter === 'intro'
+              ? 'intro'
+              : 'puzzles')
   );
 }
 function pending(q) {
@@ -1845,10 +1943,14 @@ function setName(q) {
         ? 'My repertoire'
         : q.theme
           ? themeLabels[q.theme]
-          : { due: 'Review', all: 'Game puzzles', random: 'Mixed puzzles' }[q.filter] || topics[q.topic][0];
+          : { decision: 'Game decision', due: 'Review', all: 'Game puzzles', random: 'Mixed puzzles' }[
+              q.filter
+            ] || topics[q.topic][0];
 }
 function resumes(only) {
-  const keys = only ? [only] : ['puzzles', 'repertoire', 'intro', ...courses.map((c) => 'course-' + c.id)];
+  const keys = only
+    ? [only]
+    : ['decision', 'puzzles', 'repertoire', 'intro', ...courses.map((c) => 'course-' + c.id)];
   const active = keys
     .map(savedSet)
     .filter((q) => q && !(q.course && q.result))
@@ -1964,6 +2066,8 @@ const drillBoard = () => {
 const inExercise = () => ['puzzles', 'opening-practice'].includes(route);
 function drillPrompt() {
   const p = item();
+  if (session.filter === 'decision' && !session.step)
+    return 'Against ' + p.source + ', you played ' + p.playedSan + '. What would you try now?';
   if (!p.course)
     return (
       p.prompt ||
@@ -2045,21 +2149,24 @@ function exercise() {
   if (!p || q.done) {
     const clean = q.scores.filter((x) => x.clean).length;
     const passed = q.scores.filter((x) => x.correct).length;
-    const action = q.course
-      ? act(
-          'course:' + q.course + ':' + (passed ? 'recall' : 'learn'),
-          passed ? 'Test yourself' : 'Learn this line',
-          'primary',
-        )
-      : q.theme
-        ? act('theme:' + q.theme, 'More ' + themeLabels[q.theme].toLowerCase(), 'primary')
-        : op
-          ? link('openings', 'Choose an opening', 'primary')
-          : q.filter === 'intro'
-            ? link('lessons', 'Browse lessons', 'primary')
-            : q.topic === 'opening' && q.filter === 'mix'
+    const action =
+      q.filter === 'decision'
+        ? link('home', 'Back to Today', 'primary')
+        : q.course
+          ? act(
+              'course:' + q.course + ':' + (passed ? 'recall' : 'learn'),
+              passed ? 'Test yourself' : 'Learn this line',
+              'primary',
+            )
+          : q.theme
+            ? act('theme:' + q.theme, 'More ' + themeLabels[q.theme].toLowerCase(), 'primary')
+            : op
               ? link('openings', 'Choose an opening', 'primary')
-              : link('tactics', 'Choose puzzles', 'primary');
+              : q.filter === 'intro'
+                ? link('lessons', 'Browse lessons', 'primary')
+                : q.topic === 'opening' && q.filter === 'mix'
+                  ? link('openings', 'Choose an opening', 'primary')
+                  : link('tactics', 'Choose puzzles', 'primary');
     return (
       top +
       `<div class="card empty"><h2>${q.done ? 'Session complete' : 'No positions in this set'}</h2>
@@ -2135,7 +2242,7 @@ function exercise() {
     <aside class="card sidepanel drillChat">
       <div class="row drillMeta"><div class="overline">${esc(label)}</div>${p.course || p.intro ? '' : `<span class="masteryChip">${mem[p.id]?.mastery || 0}% mastery</span>`}</div>
       ${coach()}
-      ${done ? `<div class="line">${p.gameId ? act('source', 'View game', 'quiet', 'scan-eye') : p.theme ? `<a href="https://lichess.org/training/${esc(p.id.slice(3))}" target="_blank" rel="noopener">Lichess · ${esc(themeLabels[p.theme] || p.theme)} · ${p.difficulty}</a>` : ''}${act('playout', 'Play this position', 'quiet')}${q.course && !q.recall ? act('course:' + q.course + ':recall', 'Test yourself', 'outline') : ''}</div>` : ''}
+      ${done ? `<div class="line">${p.gameId ? act('source', 'View game', 'quiet', 'scan-eye') : p.theme ? `<a href="https://lichess.org/training/${esc(p.id.slice(3))}" target="_blank" rel="noopener">Lichess · ${esc(themeLabels[p.theme] || p.theme)} · ${p.difficulty}</a>` : ''}${act('playout', 'From position', 'quiet')}${q.course && !q.recall ? act('course:' + q.course + ':recall', 'Test yourself', 'outline') : ''}</div>` : ''}
       ${p.course || p.intro ? '' : `<div class="line filters">${act('begin:' + (op ? 'opening-due' : 'due'), 'Due (' + count + ')', 'quiet')}${link(op ? 'openings' : 'tactics', op ? 'Choose opening' : 'Choose puzzles', 'quiet')}${act('collections', 'More sets', 'quiet')}</div>`}
     </aside></div>`
   );
@@ -2317,6 +2424,7 @@ function progress() {
   return `<div class="row"><h1>Progress</h1>${trackPicker()}</div>
  <section class="stats">${stat('Current ' + s.track, r ? fmt(r) : 'Set level', 'Goal ' + fmt(s.goal), 'go:profile')}${stat('Games studied', prof.games.length, 'Unassisted · last 50', 'go:analyze')}${stat('New puzzles', recent.length ? recent.filter((x) => x.clean).length + ' / ' + recent.length : '—', 'First try · last 20', 'go:tactics')}</section>
  <div class="connect row"><div><div class="overline">${prof.repeated?.cause === prof.focus ? 'Your observations' : prof.focusRow?.confirmed ? 'Recurring pattern' : s.focus[s.track] ? 'Chosen focus' : 'Starting focus'}</div><h2>${focusName()}</h2><p>${topics[prof.focus][1]}</p></div>${link('train', 'My plan', 'primary', 'list-checks')}</div>
+ ${replayCard()}
  ${learningProgress()}
  <h2>Decisions by skill</h2>
  <p>One miss per error sequence. A recurring label needs 10 opportunities and misses in 3 games. Assisted games and repeated drills stay separate.</p>
@@ -2363,6 +2471,21 @@ async function click(code) {
   const [a, k, v] = code.split(':');
   if (modal.open) modal.close();
   switch (a) {
+    case 'appearance': {
+      const root = document.documentElement;
+      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      const dark = root.dataset.theme === 'dark';
+      $('meta[name="theme-color"]').content = dark ? '#10131c' : '#ffffff';
+      try {
+        localStorage.setItem('coach:appearance', root.dataset.theme);
+      } catch {}
+      for (const button of document.querySelectorAll('.appearance')) {
+        const label = dark ? 'Light mode' : 'Dark mode';
+        button.setAttribute('aria-label', label);
+        button.innerHTML = icon(dark ? 'sun' : 'moon') + (button.closest('.rail') ? label : '');
+      }
+      return;
+    }
     case 'go':
       return go(k);
     case 'close':
@@ -2373,6 +2496,13 @@ async function click(code) {
     case 'time':
       s.minutes = +k;
       break;
+    case 'replayDecision': {
+      const card = personal({ ...s, games: [s.games[+k]] }).find((p) => p.ply === +v);
+      if (!card) return toast('This position is no longer available.');
+      const pending = savedSet('decision');
+      if (pending && pending.items[0].id === card.id && !pending.result) return activate(pending, true);
+      return begin('decision', card.topic, true, [card]);
+    }
     case 'today':
       if (savedSet('mix')) return activate(savedSet('mix'), true);
       return begin();
@@ -2429,9 +2559,9 @@ async function click(code) {
     case 'intro':
       return begin('intro', 'basics', true, foundations);
     case 'assessment':
-      setup();
+      setup(undefined, s.track === 'rapid' ? '15+10' : '3+2');
       $('#type').value = 'match';
-      $('#timeControl').value = s.track === 'rapid' ? '10+0' : '5+0';
+      $('#type').onchange();
       $('#strength').value = engine?.maia
         ? 'm' + (prof.currentRating < 1300 ? 1100 : prof.currentRating < 1700 ? 1500 : 1900)
         : 's' +

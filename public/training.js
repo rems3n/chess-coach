@@ -257,6 +257,43 @@ export function personal(s) {
     }
   return out;
 }
+// Connect a retry to later play in the same skill. Use the same verified,
+// unassisted sample as Progress. Repeated drills never count as game decisions.
+export function followUp(s, prof) {
+  if (!prof.games.length) return;
+  // Deduplicate positions within each game only. The same opening can recur
+  // after a retry and must not displace the original decision.
+  const cards = new Map();
+  for (const game of prof.games)
+    for (const card of personal({ games: [game], notes: s.notes }))
+      cards.set(game.id + ':' + card.ply, card);
+  const practiced = new Map();
+  for (const event of s.attempts) {
+    if (!event.skipped && event.track === s.track && !practiced.has(event.id))
+      practiced.set(event.id, event.at);
+  }
+  const candidates = [];
+  for (const row of prof.rows) {
+    for (const { g, m } of row.misses) {
+      const card = cards.get(g.id + ':' + m.ply);
+      if (!card || !g.pgn || card.topic !== row.id || !card.playedSan) continue;
+      const since = practiced.get(card.id);
+      candidates.push({ card, game: g, row, since });
+    }
+  }
+  // Keep the most recently practiced skill visible as fresh games arrive.
+  candidates.sort(
+    (a, b) =>
+      (b.since || 0) - (a.since || 0) ||
+      Number(b.row.id === prof.focus) - Number(a.row.id === prof.focus) ||
+      (b.game.endTime || 0) - (a.game.endTime || 0) ||
+      b.card.impact - a.card.impact,
+  );
+  if (!candidates.length) return;
+  const { card, game, row, since } = candidates[0];
+  const later = since ? row.samples.filter((x) => x.g.id !== game.id && x.g.endTime * 1000 > since) : [];
+  return { card, game, skill: row.id, since, later, misses: later.filter((x) => x.bad).length };
+}
 export function repertoire(s) {
   return buildOpeningItems(
     s.games.filter((g) => !g.demo && g.result !== 'unfinished' && g.analysis?.complete !== false),
