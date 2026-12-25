@@ -2067,3 +2067,10 @@ dialog:has(#setup) {
     letter-spacing: 0;
   }
 }
+
+/* SwiftUI owns the safe area and tab bar inside the iPhone client. */
+.iphone .shell .mobile, .iphone .shell .rail { display: none; }
+.iphone .shell { display: block; }
+.iphone .shell .page { padding-bottom: 16px; }
+.iphone input:not([type=range]), .iphone select, .iphone textarea { font-size: 16px; }
+.iphone #toast { bottom: 14px; }

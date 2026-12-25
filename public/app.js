@@ -497,7 +497,7 @@ function render() {
   if (feed) {
     feed.scrollTop = feed.scrollHeight;
     if (inExercise() && matchMedia('(max-width:740px)').matches && session.chat?.length > 1) {
-      const edge = $('.mobile').getBoundingClientRect().top;
+      const edge = phone ? window.innerHeight : $('.mobile').getBoundingClientRect().top;
       const bottom = feed.getBoundingClientRect().bottom;
       if (edge > 0 && bottom > edge) window.scrollBy(0, bottom - edge + 8);
     }
@@ -3007,8 +3007,10 @@ async function click(code) {
       return;
     case 'export':
     case 'exportLive': {
+      const pgn = a === 'export' ? s.games.map((g) => g.pgn).join('\n\n') : liveBoard().pgn();
+      if (phone) return phone.postMessage(JSON.stringify({ version: 1, type: 'pgn', text: pgn }));
       const url = URL.createObjectURL(
-        new Blob([a === 'export' ? s.games.map((g) => g.pgn).join('\n\n') : liveBoard().pgn()], {
+        new Blob([pgn], {
           type: 'application/x-chess-pgn',
         }),
       );
@@ -3079,6 +3081,144 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('online', () => {
   if (s) sync();
 });
+// The iPhone renderer is a second view of this session. No new rules, timers,
+// coaching policy, credentials or copies of account state cross the boundary.
+const phone = window.webkit?.messageHandlers?.chessCoach;
+if (phone && window.self === window.top) {
+  const tabs = [...nav.map(([id]) => id), 'profile'];
+  const actions = new Set([
+    'setup',
+    'flip',
+    'notation',
+    'retryReply',
+    'postgame',
+    'appearance',
+    'mark',
+    'resign',
+  ]);
+  const stateKey = () => live.id + ':' + live.revision;
+  const emit = (payload) => phone.postMessage(JSON.stringify({ version: 1, ...payload }));
+  const canUndo = () =>
+    !silent() &&
+    !live.result &&
+    s.settings.allowTakebacks !== false &&
+    view.b.history({ verbose: true }).some((m) => m.color === live.side);
+  const snapshot = () => {
+    if (!s || !route) return;
+    const state = {
+      route,
+      tab: current(),
+      modal: modal.open,
+      dark: document.documentElement.dataset.theme === 'dark',
+    };
+    if (route === 'play' && view?.id === 'play-board') {
+      const b = view.b;
+      const legal = view.onMove ? b.moves({ verbose: true }).map((m) => m.lan) : [];
+      state.game = {
+        key: stateKey(),
+        id: live.id,
+        type: live.type,
+        side: live.side,
+        orientation: view.orientation,
+        turn: b.turn(),
+        control: live.control,
+        anchor: live.anchor,
+        white: live.time.w,
+        black: live.time.b,
+        opponent:
+          live.kind === 'maia'
+            ? 'Maia ' + live.elo
+            : (live.elo < 1320 ? 'Training ' : 'Stockfish ~') + (live.effectiveElo || live.elo),
+        pieces: Object.fromEntries(
+          b
+            .board()
+            .flat()
+            .filter(Boolean)
+            .map((x) => [x.square, x.color + x.type]),
+        ),
+        last: live.moves.at(-1),
+        legal,
+        moves: b.history(),
+        paused: live.paused,
+        silent: silent(),
+        status: $('.boardCard .status b')?.textContent || '',
+        result: live.result,
+        problem: !!problem,
+        checked: b.inCheck() ? b.findPiece({ color: b.turn(), type: 'k' })[0] : null,
+        canUndo: canUndo(),
+        mode: s.settings.coachMode || 'normal',
+        levels,
+        pauseOnError: !!s.settings.pauseOnError,
+        takebacks: s.settings.allowTakebacks !== false,
+        messages: silent()
+          ? []
+          : live.chat.map(({ role, text, move, error, pending, at }) => ({
+              role,
+              text,
+              move,
+              error: !!error,
+              pending: !!pending,
+              retry: !!error && at === live.moves.length && live.paused && canUndo(),
+            })),
+      };
+    }
+    emit({ type: 'state', state });
+  };
+  // Observe completed renders only, never the 200 ms web clock text changes.
+  const changes = new MutationObserver(snapshot);
+  changes.observe(app, { childList: true });
+  changes.observe(modal, { attributes: true, attributeFilter: ['open'] });
+  changes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(() => emit({ type: 'notice', text: $('#toast').textContent })).observe($('#toast'), {
+    childList: true,
+  });
+  window.chessCoachV1 = async ({ action, value, key }) => {
+    if (action === 'refresh') {
+      tick();
+      snapshot();
+      return;
+    }
+    if (!s || !route || modal.open) return;
+    if (action === 'tab' && tabs.includes(value)) {
+      go(value);
+      return;
+    }
+    if (route !== 'play' || view?.id !== 'play-board' || key !== stateKey()) {
+      snapshot();
+      return;
+    }
+    if (action === 'move' && view.onMove && view.b.moves({ verbose: true }).some((m) => m.lan === value)) {
+      attempt(value);
+    } else if (action === 'ask' && !silent() && typeof value === 'string' && value.trim()) {
+      await ask(value.trim().slice(0, 500));
+    } else if (
+      action === 'mode' &&
+      !silent() &&
+      (value === 'ask_only' || levels.some((l) => l.mode === value))
+    ) {
+      s.settings.coachMode = value;
+      updatePlay();
+    } else if (
+      ['pauseOnError', 'allowTakebacks'].includes(action) &&
+      !silent() &&
+      typeof value === 'boolean'
+    ) {
+      s.settings[action] = value;
+      updatePlay();
+    } else if (action === 'share') {
+      emit({ type: 'pgn', text: liveBoard().pgn() });
+    } else if (
+      (action === 'undo' && canUndo()) ||
+      (action === 'pause' && !silent() && !live.result) ||
+      actions.has(action)
+    ) {
+      await click(action);
+    }
+    snapshot();
+  };
+  document.documentElement.classList.add('iphone');
+}
+
 boot().catch((e) => {
   app.innerHTML =
     '<main><p>' + esc(e.message) + '</p><button onclick=\"location.reload()\">Retry</button></main>';

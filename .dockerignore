@@ -4,3 +4,5 @@ public/vendor
 .env*
 playwright-report
 test-results
+
+ios/

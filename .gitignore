@@ -5,3 +5,12 @@ test-results/
 .env.local
 public/vendor/
 *.log
+ios/.build/
+ios/build/
+ios/App/Assets.xcassets/
+ios/*.xcodeproj/
+**/xcuserdata/
+*.xcresult
+*.p8
+*.mobileprovision
+*.p12

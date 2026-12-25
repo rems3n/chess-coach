@@ -1,0 +1,65 @@
+name: Chess Coach iPhone
+on:
+  push:
+    branches: [main, ios/shared-session]
+    paths: ['ios/**','public/**','server.mjs','lib/**','scripts/**','tests/**','package*.json','.github/workflows/iphone.yml']
+  pull_request:
+    branches: [main]
+    paths: ['ios/**','public/**','server.mjs','lib/**','scripts/**','tests/**','package*.json','.github/workflows/iphone.yml']
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: Upload the validated build to TestFlight
+        default: false
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: brew install xcodegen stockfish
+      - run: bash ios/scripts/prepare.sh
+      - run: npx playwright install chromium
+      - run: bash ios/scripts/test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-results
+          path: |
+            ios/build/ChessCoach-Simulator.zip
+            ios/build/*.xcresult
+            ios/build/server.log
+          retention-days: 7
+  beta:
+    needs: validate
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.testflight) || (github.event_name == 'push' && vars.IOS_AUTO_TESTFLIGHT == 'true'))
+    environment: ios-beta
+    concurrency: chess-coach-testflight
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: brew install xcodegen
+      - run: bash ios/scripts/prepare.sh
+      - run: bash ios/scripts/beta.sh
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_CERTIFICATE_P12: ${{ secrets.IOS_CERTIFICATE_P12 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
