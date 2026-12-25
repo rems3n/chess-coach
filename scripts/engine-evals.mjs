@@ -22,6 +22,10 @@ for (const t of cases) {
     } else assert(!coach.intervene);
     if (['opening-reasonable-e4', 'retry-awareness'].includes(t.id))
       assert.equal(decision?.playedMove.san, 'Nf3');
+    if (t.id === 'opening-reasonable-e4') {
+      assert.match(coach.message, /reasonable|uncertain/i);
+      assert.match(coach.message, /e5/);
+    }
     if (t.id === 'opening-pin-claim') assert.match(coach.message, /No absolute pin/);
     if (t.id === 'direct-clarification') assert.match(coach.message, /Which capture/);
     if (t.challengeSan) assert.equal(decision?.playedMove?.san, t.challengeSan);

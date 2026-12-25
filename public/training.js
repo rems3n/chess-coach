@@ -184,7 +184,7 @@ export function profile(s) {
             !test(m) ||
             !m.choice ||
             m.uncertain ||
-            ['forced_loss', 'unverified'].includes(m.classification)
+            ['forced_loss', 'already_lost', 'unverified'].includes(m.classification)
           )
             continue;
           const bad = fail(m);

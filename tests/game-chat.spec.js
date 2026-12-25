@@ -6,7 +6,9 @@ const move = async (page, san) => {
   await page.locator('#notationForm button').click();
 };
 const book =
-  'That’s the Caro-Kann. Your e-pawn controls d5, and Black is preparing to challenge it with a pawn supported by c6.';
+  'In the Caro-Kann, the pawn on c6 protects d5. Black can push the d-pawn there to attack your pawn on e4.';
+const challenge =
+  'd5 challenges your pawn on e4. Compare exd5 with e5. Which files would open after the exchange?';
 const prompt = 'e4 controls d5. If your opponent plays e5, what would you do next?';
 const corrected = 'e4 controls d5. Black played c6. What would you do next?';
 const state = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('coach3:guest')));
@@ -57,7 +59,7 @@ for (const engineFirst of [true, false]) {
     await page.locator('#coachInput').press('Enter');
     await expect(log).toContainText('Keep an eye on d5.');
     await move(page, 'Nf3');
-    await expect(log).toContainText('Develop a knight.');
+    await expect(log).toContainText(challenge);
     await expect.poll(async () => (await state(page)).live.moves.length).toBe(4);
     await page.reload();
     await expect(log).toContainText('Why c6?');
@@ -65,11 +67,11 @@ for (const engineFirst of [true, false]) {
       '1. e4' + book,
       'Why c6?',
       'Keep an eye on d5.',
-      '2. Nf3Develop a knight.',
+      '2. Nf3' + challenge,
     ]);
     await page.locator('[data-act="undo"]').click();
     await expect(log).toContainText('Nf3 was rewound');
-    await expect(log).not.toContainText('Develop a knight.');
+    await expect(log).not.toContainText(challenge);
     await expect(log).not.toContainText('moving off g1');
     await expect(bubbles.first()).toContainText(book);
     await expect(log).toContainText('Keep an eye on d5.');
@@ -148,4 +150,51 @@ test('Live Sicilian teaches a connected lesson and respects ...Nc6', async ({ pa
   }
   await expect(log.locator('.msg.coach')).toHaveCount(3);
   await expect(log).not.toContainText(/undefended|stop defending|what would you do next/i);
+});
+
+test('Timed coaching and chat use blitz evidence even with rapid selected and a different opponent level', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'coach3:guest',
+      JSON.stringify({
+        track: 'rapid',
+        rapid: 1970,
+        blitz: 1210,
+        focus: { rapid: 'strategy', blitz: 'pins' },
+      }),
+    );
+  });
+  const requests = {};
+  await page.route('**/api/opponent-move', (r) => {
+    requests.opponent = r.request().postDataJSON();
+    return r.fulfill({ json: { move: 'c7c6', effectiveElo: 1600 } });
+  });
+  await page.route('**/api/coach-gate', (r) => {
+    requests.gate = r.request().postDataJSON();
+    return r.fulfill({ json: { shouldIntervene: false } });
+  });
+  await page.route('**/api/coach', (r) => {
+    requests.chat = r.request().postDataJSON();
+    return r.fulfill({ json: { coach: { message: 'Black played c6.' } } });
+  });
+  await page.goto('/#/play');
+  await page.locator('[data-act="setup"]').click();
+  await page.selectOption('#strength', 's1600');
+  await page.getByRole('radio', { name: '3+2', exact: true }).check();
+  await page.click('#setup button');
+  await move(page, 'e4');
+  await expect.poll(async () => (await state(page)).live.moves.length).toBe(2);
+  await page.fill('#coachInput', 'Why c6?');
+  await page.locator('#coachInput').press('Enter');
+  await expect(page.getByRole('log')).toContainText('Black played c6.');
+  expect(requests.opponent.elo).toBe(1600);
+  expect(requests.gate).toMatchObject({ track: 'blitz', rating: 1210, focus: 'pins' });
+  expect(requests.chat.studentProfile).toMatchObject({
+    track: 'blitz',
+    currentRating: 1210,
+    focusId: 'pins',
+  });
+  expect(requests.chat.history.moves).toEqual(['e2e4', 'c7c6']);
 });

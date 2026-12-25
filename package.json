@@ -7,7 +7,7 @@
     "start": "node server.mjs",
     "test:ui": "playwright test",
     "test": "node --test tests/*.test.js",
-    "eval:coach": "node scripts/engine-evals.mjs",
+    "eval:coach": "node scripts/engine-evals.mjs && node --test tests/position-coach.test.js",
     "prestart": "node scripts/vendor.mjs",
     "pretest": "node scripts/vendor.mjs"
   },

@@ -651,24 +651,34 @@ function tile(a, i, h, p) {
 function stat(t, v, n, a) {
   return act(a, `<small>${t}</small><b>${v}</b><small>${n}</small>`, 'stat');
 }
+// Coaching follows the game clock even if the dashboard shows another track.
+function coachingProfile(inGame = route === 'play') {
+  const [min, inc = 0] = live.control.split('+').map(Number);
+  const speed =
+    inGame && min ? pace(min * 60 + '+' + inc) : !inGame && route === 'review' ? rv?.g.timeClass : null;
+  const track = ['rapid', 'blitz'].includes(speed) ? speed : s.track;
+  return { track, player: track === s.track ? prof : profile({ ...s, track }) };
+}
 function context() {
+  const { track, player } = coachingProfile();
   return {
-    currentRating: prof.currentRating || 1000,
-    level: prof.level,
-    track: s.track,
+    currentRating: player.currentRating || 1000,
+    level: player.level,
+    track,
     goal: s.goal,
-    focus: focusName(),
-    action: topics[prof.focus][1],
-    pattern: prof.focusRow
+    focus: topics[player.focus][0],
+    focusId: player.focus,
+    action: topics[player.focus][1],
+    pattern: player.focusRow
       ? {
-          count: prof.focusRow.count,
-          misses: prof.focusRow.misses.length,
-          confirmed: prof.focusRow.confirmed,
-          games: new Set(prof.focusRow.samples.map((x) => x.g.id)).size,
+          count: player.focusRow.count,
+          misses: player.focusRow.misses.length,
+          confirmed: player.focusRow.confirmed,
+          games: new Set(player.focusRow.samples.map((x) => x.g.id)).size,
         }
       : null,
-    sample: prof.games.length,
-    examples: prof.focusRow?.misses.slice(0, 3).map((x) => [x.g.id, x.m.ply]),
+    sample: player.games.length,
+    examples: player.focusRow?.misses.slice(0, 3).map((x) => [x.g.id, x.m.ply]),
   };
 }
 const helper = () =>
@@ -723,18 +733,21 @@ function restoreGameChat() {
   delete live.cue;
 }
 function teachingContext() {
+  const { player, track } = coachingProfile(true);
   const recent = live.chat
     .filter((m) => m.tip)
     .slice(-6)
     .map((m) => ({
       topic: m.topic,
+      text: m.text,
       question: m.text.includes('?'),
     }));
   return {
     recent,
-    focus: prof.focus,
-    confirmed: !!prof.focusRow?.confirmed,
-    rating: prof.currentRating || 1500,
+    track,
+    focus: player.focus,
+    confirmed: !!player.focusRow?.confirmed,
+    rating: player.currentRating || 1000,
   };
 }
 async function publishLesson(ply) {
@@ -742,19 +755,37 @@ async function publishLesson(ply) {
     note = game.coaching?.[ply];
   if (!note?.pendingLesson || note.shown || game.result) return;
   const { plan, mode } = note.pendingLesson;
-  if (!note.reply && plan.priority < 300) return;
+  if (!note.reply) return;
   delete note.pendingLesson;
   const ctx = teachingContext();
-  let result = note.reply
-    ? withReply(
-        plan,
-        liveBoard(),
-        game.start,
-        game.moves,
-        ctx.recent.slice(-3).some((x) => x.question),
-      )
-    : plan;
+  let result = withReply(
+    plan,
+    liveBoard(),
+    game.start,
+    game.moves,
+    ctx.recent.slice(-3).some((x) => x.question),
+    ctx,
+  );
   if (globalThis.LanguageModel) result = await compose(result, ctx);
+  if (ctx.recent.some((x) => x.text === result.text) && plan.priority < 300) {
+    const alternative = [plan, ...(plan.alternatives || []), plan.fallback].find(
+      (x) =>
+        x &&
+        !x.question &&
+        !['calculation', 'comparison'].includes(x.topic) &&
+        !ctx.recent.some((prev) => prev.text === x.text),
+    );
+    if (alternative) result = alternative;
+    else
+      result = {
+        topic: 'repetition',
+        text:
+          note.move +
+          ' led back to a familiar pattern after ' +
+          note.reply +
+          '. Compare your alternatives in review.',
+      };
+  }
   if (
     live !== game ||
     game.result ||
@@ -806,6 +837,7 @@ async function ask(question) {
   const msgs = conversation();
   const game = route === 'play' ? live : null;
   const at = game?.moves.length;
+  const previousAnswer = msgs.findLast((m) => m.role === 'coach' && !m.pending && m.at === at);
   if (practice && !practice.result) practice.hints++;
   msgs.push({ role: 'user', text: question, at });
   const waiting = { role: 'coach', text: 'Checking the board…', pending: true, at };
@@ -825,6 +857,8 @@ async function ask(question) {
         ? 'Explain my move ' + practice.decision.moveSan + '. ' + question
         : question,
     currentFen: p.fen(),
+    followUp: previousAnswer?.anchor,
+    recent: game ? teachingContext().recent : undefined,
     history: route === 'play' ? historyLive() : null,
     recentMoves: p.history(),
     studentProfile: practice
@@ -843,6 +877,8 @@ async function ask(question) {
     const out = await api('coach', body);
     if (ref !== epoch) return;
     waiting.text = out.coach.message;
+    const line = out.decision?.playedMove || out.decision?.bestMove;
+    if (line) waiting.anchor = { fen: out.decision.fen, uci: line.uci };
 
     if (route === 'play' && id === positionKey() && !live.result) live.assisted = true;
     if (s.preferences.readAloud && view && id === positionKey()) speak(waiting.text);
@@ -1147,7 +1183,9 @@ function finish(result, reason, analyze = true) {
   gate = null;
   const b = liveBoard(),
     white = live.side === 'w',
-    opp = (live.kind === 'maia' ? 'Maia ' : 'Stockfish ') + (live.effectiveElo || live.elo);
+    opp =
+      (live.kind === 'maia' ? 'Maia ' : live.elo < 1320 ? 'Training ' : 'Stockfish ') +
+      (live.effectiveElo || live.elo);
   if (live.moves.length) {
     const score =
       result === 'draw'
@@ -1201,6 +1239,7 @@ function finish(result, reason, analyze = true) {
       marks: live.marks,
       coaching: live.coaching,
       timeClass: min ? pace(min * 60 + '+' + inc) : 'practice',
+      rating: coachingProfile(true).player.currentRating || null,
       timeControl: min ? min * 60 + '+' + inc : '-',
       clockLabel: live.control,
     };
@@ -1371,7 +1410,18 @@ async function playerMove(m) {
       if (!error && r.lesson) {
         note.pendingLesson = { plan: r.lesson, mode };
         publishLesson(ply);
-      } else gameTip(ply, error ? cap(r.classification) + ' · ' + r.prompt : r.prompt, error);
+      } else {
+        const variation =
+          error && r.lesson?.expected && !guided && note.reply !== r.lesson.expected
+            ? (note.reply ? 'The game continued with ' + note.reply + '. ' : '') +
+              'Stockfish’s line after ' +
+              m.san +
+              ' starts with ' +
+              r.lesson.expected +
+              '. '
+            : '';
+        gameTip(ply, error ? cap(r.classification) + ' · ' + variation + r.prompt : r.prompt, error);
+      }
       if (error && guided && gate === rev && s.settings.pauseOnError) {
         playTab = 'coach';
         live.unread = false;

@@ -1,6 +1,6 @@
 # Coaching checks
 
-Run `npm run eval:coach` with Stockfish installed. The Railway cron uses this command. Its 20 scenarios check board grounding, challenged moves, legal continuations, clarification, silence and selected response assertions. The process exits nonzero on failure. Legacy judge flags have no effect. A passing run does not certify teaching quality.
+Run `npm run eval:coach` with Stockfish installed. The Railway cron uses this command. Its 20 scenarios check board grounding, challenged moves, legal continuations, clarification, silence and selected response assertions. The same command then runs position tests for level, reply selection, repetition, pin detection, hints, conversation context and opponent strength. The process exits nonzero on failure. Legacy judge flags have no effect. A passing run does not certify teaching quality.
 
 ## Independent teaching review
 
