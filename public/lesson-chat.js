@@ -114,7 +114,47 @@ export function withReply(lesson, board, start, moves, asked, context = {}) {
     return choose('defense', text);
   }
   const legal = board.moves({ verbose: true });
+  // Only discuss the continuation if the opponent followed the engine line.
+  // A legal recapture may lose material or overlook an immediate mate.
+  const continuation = lesson.expected === reply.san ? lesson.continuation || [] : [];
+  const next = legal.find((m) => m.san === continuation[0]);
+  if (next?.san.endsWith('#')) {
+    return choose(
+      'mate',
+      reply.san +
+        ' allows mate in one. ' +
+        (rating < 1100
+          ? 'Look for a check with your ' + names[next.piece] + ' on ' + next.from + '.'
+          : 'Find the check that closes every escape square.'),
+    );
+  }
   const recaptures = legal.filter((m) => m.captured && m.to === reply.to);
+  if (reply.captured && recaptures.length && next && !recaptures.includes(next)) {
+    return choose(
+      'calculation',
+      reply.san +
+        ' took your ' +
+        names[reply.captured] +
+        '. Before taking back on ' +
+        reply.to +
+        ', ' +
+        (rating < 1100
+          ? 'look at your ' + names[next.piece] + ' on ' + next.from + '.'
+          : 'calculate ' + continuation.slice(0, rating >= 1800 ? 3 : 2).join(' ') + '.'),
+    );
+  }
+  if (reply.captured && recaptures.includes(next) && rating >= 1800 && continuation.length > 1) {
+    return choose(
+      'calculation',
+      'After ' +
+        reply.san +
+        ', test ' +
+        next.san +
+        ' against ' +
+        continuation[1] +
+        (continuation[2] ? '. Evaluate the position after ' + continuation[2] + '.' : '.'),
+    );
+  }
   if (reply.promotion)
     return choose(
       'endgame',
@@ -126,7 +166,7 @@ export function withReply(lesson, board, start, moves, asked, context = {}) {
         ' can join the attack on your king.',
     );
   if (reply.captured && recaptures.length && rating < 1100) {
-    const x = recaptures[0];
+    const x = next || recaptures[0];
     return choose(
       'calculation',
       reply.san +

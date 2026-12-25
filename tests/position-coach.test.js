@@ -118,3 +118,22 @@ test('Stockfish opponent returns a legal move at 1600 and rejects mismatched his
   assert.ok(new Chess(fen).move(r.move));
   await assert.rejects(opponent({ fen: new Chess().fen(), history, elo: 1600 }), /disagree/);
 });
+test('An actual reply can allow mate or a better move than a recapture', () => {
+  const { b, history } = replay('f3 e5 g4');
+  const plan = { expected: 'g4', continuation: ['Qh4#'], priority: 50 };
+  const mate = withReply(plan, b, history.start, history.moves, false, { rating: 850 });
+  assert.match(mate.text, /mate in one.*queen on d8/);
+  assert.doesNotMatch(mate.text, /Qh4/);
+  const sicilian = replay('e4 c5 Nf3 Nc6 d4 cxd4');
+  const explain = (expected) =>
+    withReply(
+      { topic: 'position', text: 'Move', priority: 40, expected, continuation: ['Nxd4', 'Nf6', 'Nc3'] },
+      sicilian.b,
+      sicilian.history.start,
+      sicilian.history.moves,
+      false,
+      { rating: 1900 },
+    );
+  assert.match(explain('cxd4').text, /Nxd4.*Nf6.*Nc3/);
+  assert.doesNotMatch(explain('Nc6').text, /Nf6/);
+});
