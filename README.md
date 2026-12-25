@@ -26,3 +26,7 @@ Run `npm test`, `npx playwright install chromium`, `npm run test:ui` and `npm ru
 - [Stockfish](https://github.com/official-stockfish/Stockfish) via the Debian package, [LCZero](https://github.com/LeelaChessZero/lc0/tree/v0.30.0) and the [Maia project](https://github.com/CSSLab/maia-chess). Model names indicate the source cohort. No playing-strength equivalence is asserted.
 - The 1,312 included exercises come from the [Lichess CC0 puzzle database](https://database.lichess.org/#puzzles). Each stores the original puzzle ID, FEN, moves, rating and a selected theme. The first ply sets up the student's position. Solved problems link to the original.
 - [Chessground](https://github.com/lichess-org/chessground), [chess.js](https://github.com/jhlywa/chess.js), [Lucide](https://lucide.dev/), DM Sans and Fraunces via Fontsource. See the upstream projects and installed package notices for their licenses.
+
+## iPhone
+
+See [SwiftUI setup, testing and delivery](docs/iphone.md). The iPhone app shares the production game and coaching session with this website.
