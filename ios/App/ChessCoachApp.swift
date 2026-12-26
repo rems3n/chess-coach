@@ -27,7 +27,7 @@ struct RootView: View {
         let native = state?.game != nil && state?.modal == false
         VStack(spacing: 0) {
             ZStack {
-                SharedScreens(web: session.web)
+                SharedScreens(web: session.web, hiddenForPlay: native)
                     .opacity(native ? 0 : 1)
                     .allowsHitTesting(!native)
                     .accessibilityHidden(native)

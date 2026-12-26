@@ -151,8 +151,11 @@ final class Session: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
 
 struct SharedScreens: UIViewRepresentable {
     let web: WKWebView
+    let hiddenForPlay: Bool
     func makeUIView(context: Context) -> WKWebView { web }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        uiView.accessibilityElementsHidden = hiddenForPlay
+    }
 }
 
 struct SharePGN: UIViewControllerRepresentable {

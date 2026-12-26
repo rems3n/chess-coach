@@ -22,13 +22,16 @@ final class PlayTests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 20))
         start.tap()
         app.buttons["square-e4"].tap()
-        let first = app.staticTexts["1. e4"]
+        // Scope this to native chat. The underlying session also renders the move.
+        let moveLabels = app.staticTexts.matching(identifier: "coach-move-1. e4")
+        let first = moveLabels.firstMatch
         if !first.waitForExistence(timeout: 30) {
             let retry = app.buttons["Retry opponent move"]
             if retry.exists { retry.tap() }
             XCTAssertTrue(first.waitForExistence(timeout: 60))
         }
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "1. e4")).count, 1)
+        XCTAssertEqual(moveLabels.count, 1)
+        XCTAssertEqual(first.label, "1. e4")
         let input = app.textFields["coach-input"].firstMatch
         let editor = input.exists ? input : app.textViews["coach-input"].firstMatch
         editor.tap()

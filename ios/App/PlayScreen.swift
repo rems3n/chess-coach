@@ -177,7 +177,10 @@ struct PlayScreen: View {
         let mine = item.role == "user"
         let shade = item.error ? Color.orange.opacity(0.17) : Color(uiColor:.secondarySystemBackground)
         return VStack(alignment:.leading,spacing:4) {
-            if let label = item.move { Text(label).font(.caption.bold()).foregroundStyle(Color.accentColor) }
+            if let label = item.move {
+                Text(label).font(.caption.bold()).foregroundStyle(Color.accentColor)
+                    .accessibilityIdentifier("coach-move-" + label)
+            }
             Text(item.text).font(.subheadline).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
             if item.retry { Button("Try again") { session.send("undo") }.buttonStyle(.bordered) }
         }
