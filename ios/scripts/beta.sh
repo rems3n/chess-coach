@@ -38,16 +38,21 @@ if [[ "$ASC_PRIVATE_KEY" == *"BEGIN PRIVATE KEY"* ]]; then printf '%s\n' "$ASC_P
 unset IOS_CERTIFICATE_P12 IOS_CERTIFICATE_PASSWORD IOS_PROFILE ASC_PRIVATE_KEY
 xcodebuild archive -project ios/ChessCoach.xcodeproj -scheme ChessCoach -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$work/Coach.xcarchive" \
-  CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+  TARGETED_DEVICE_FAMILY=1 CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" PROVISIONING_PROFILE_SPECIFIER="$profile_name"
 info="$work/Coach.xcarchive/Products/Applications/ChessCoach.app/Info.plist"
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info")" == "com.gustygroup.chesscoach" ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$info")" == "false" ]] || {
   echo 'Check the approved export compliance setting in the signed app'; exit 1;
 }
-python3 - "$work/export.plist" "$APPLE_TEAM_ID" "$uuid" <<'PY'
+python3 - "$work/export.plist" "$APPLE_TEAM_ID" "$uuid" "$info" <<'PY'
 import sys,plistlib
-path,team,profile=sys.argv[1:]
+path,team,profile,info=sys.argv[1:]
+with open(info, 'rb') as f:
+    app = plistlib.load(f)
+if app.get('UIDeviceFamily') != [1]:
+    raise SystemExit('Expected an iPhone-only archive')
+print('Verified iPhone archive', app['CFBundleShortVersionString'], app['CFBundleVersion'])
 with open(path,'wb') as f:
     plistlib.dump(dict(method='app-store-connect',destination='upload',teamID=team,
       signingStyle='manual',signingCertificate='Apple Distribution',manageAppVersionAndBuildNumber=False,
