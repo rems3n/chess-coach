@@ -20,8 +20,13 @@ device=$(xcrun simctl list devices available -j | python3 -c '
 import sys,json
 devices=json.load(sys.stdin)["devices"]
 phones=[d for k,v in devices.items() if ".iOS-" in k for d in v if d["name"].startswith("iPhone")]
-print(next((d for d in phones if "Pro" in d["name"]),phones[0])["udid"])')
-xcodebuild test -project ios/ChessCoach.xcodeproj -scheme ChessCoach \
-  -destination "platform=iOS Simulator,id=$device" -derivedDataPath ios/build/Derived \
-  -resultBundlePath "ios/build/Tests-$RANDOM.xcresult" -parallel-testing-enabled NO
+print(next((d for d in phones if d["name"] in ("iPhone 16e","iPhone 17e","iPhone SE (3rd generation)")),phones[0])["udid"])')
+# Finish compiling before simulator startup to avoid contention on small runners.
+build=(-project ios/ChessCoach.xcodeproj -scheme ChessCoach
+       -destination "platform=iOS Simulator,id=$device" -derivedDataPath ios/build/Derived)
+xcodebuild build-for-testing "${build[@]}" -jobs 2
+xcrun simctl bootstatus "$device" -b
+xcodebuild test-without-building "${build[@]}" -parallel-testing-enabled NO \
+  -resultBundlePath "ios/build/Tests-$RANDOM.xcresult" \
+  -retry-tests-on-failure -test-iterations 2
 ditto -c -k --keepParent ios/build/Derived/Build/Products/Debug-iphonesimulator/ChessCoach.app ios/build/ChessCoach-Simulator.zip

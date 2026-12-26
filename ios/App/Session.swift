@@ -26,7 +26,12 @@ final class Session: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
         #endif
         origin = URL(string: address)!
         let configuration = WKWebViewConfiguration()
+        #if DEBUG && targetEnvironment(simulator)
+        // Keep local UI runs independent of each other and of real saved games.
+        configuration.websiteDataStore = address.hasPrefix("http://localhost:") ? .nonPersistent() : .default()
+        #else
         configuration.websiteDataStore = .default()
+        #endif
         configuration.applicationNameForUserAgent = "ChessCoach-iPhone/1"
         web = WKWebView(frame: .zero, configuration: configuration)
         super.init()
