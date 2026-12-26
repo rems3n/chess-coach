@@ -2,10 +2,10 @@ name: Chess Coach iPhone
 on:
   push:
     branches: [main, ios/shared-session]
-    paths: ['ios/**','public/**','server.mjs','lib/**','scripts/**','tests/**','package*.json','.github/workflows/iphone.yml']
+    paths: ['ios/**', 'scripts/vendor.mjs', 'package*.json', '.github/workflows/iphone.yml']
   pull_request:
     branches: [main]
-    paths: ['ios/**','public/**','server.mjs','lib/**','scripts/**','tests/**','package*.json','.github/workflows/iphone.yml']
+    paths: ['ios/**', 'scripts/vendor.mjs', 'package*.json', '.github/workflows/iphone.yml']
   workflow_dispatch:
     inputs:
       testflight:
@@ -15,21 +15,89 @@ on:
 permissions:
   contents: read
 jobs:
+  preflight:
+    concurrency:
+      group: ios-checks-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Start batching window
+        run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ios/package-lock.json
+      - name: Verify project assets and scripts
+        run: |
+          for script in ios/scripts/*.sh; do bash -n "$script"; done
+          test -s ios/project.yml
+          npm ci --ignore-scripts --no-audit --no-fund
+          node scripts/vendor.mjs
+          npm ci --prefix ios --ignore-scripts --no-audit --no-fund
+          node ios/scripts/assets.mjs
+      - name: Test the web bridge and capture a real Swift session
+        env:
+          STOCKFISH_PATH: /usr/games/stockfish
+          SWIFT_SAMPLE: ${{ runner.temp }}/session.json
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y stockfish
+          test -x "$STOCKFISH_PATH"
+          npx playwright install --with-deps chromium
+          npx playwright test tests/iphone.spec.js --workers=1
+          test -s "$SWIFT_SAMPLE"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: bridge-session
+          path: ${{ runner.temp }}/session.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Group rapid pushes before starting a Mac
+        if: github.event_name == 'push' && !startsWith(github.event.head_commit.message, '[ios-beta] ') && !startsWith(github.event.head_commit.message, '[ios-wip] ')
+        run: |
+          remaining=$((90 - $(date +%s) + STARTED))
+          if (( remaining > 0 )); then sleep "$remaining"; fi
   validate:
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, '[ios-wip] '))
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      current: ${{ steps.latest.outputs.current }}
+    concurrency:
+      group: ios-simulator-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: macos-26
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ios/package-lock.json
       - run: brew install xcodegen stockfish
       - run: bash ios/scripts/prepare.sh
-      - run: npx playwright install chromium
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: bridge-session
+          path: ios/build
       - run: bash ios/scripts/test.sh
-      - uses: actions/upload-artifact@v4
+        env:
+          USE_BRIDGE_SAMPLE: '1'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
           name: iPhone-results
@@ -38,20 +106,38 @@ jobs:
             ios/build/*.xcresult
             ios/build/server.log
           retention-days: 7
+      - name: Skip superseded uploads
+        id: latest
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/iphone.yml/runs" \
+            -f branch="$GITHUB_REF_NAME" -f event=push -F per_page=1 --jq '.workflow_runs[0].id')
+          test -n "$latest"
+          if [[ "$latest" == "$GITHUB_RUN_ID" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "A newer push superseded this build." >> "$GITHUB_STEP_SUMMARY"
+          fi
   beta:
     needs: validate
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.testflight) || (github.event_name == 'push' && vars.IOS_AUTO_TESTFLIGHT == 'true'))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.testflight) || (github.event_name == 'push' && needs.validate.outputs.current == 'true' && vars.IOS_AUTO_TESTFLIGHT != 'false'))
     environment: ios-beta
     concurrency: chess-coach-testflight
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ios/package-lock.json
       - run: brew install xcodegen
       - run: bash ios/scripts/prepare.sh
       - run: bash ios/scripts/beta.sh

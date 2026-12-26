@@ -4,7 +4,11 @@ cd "$(dirname "$0")/../.."
 mkdir -p ios/build
 export STOCKFISH_PATH="${STOCKFISH_PATH:-$(command -v stockfish)}"
 export SWIFT_SAMPLE="$PWD/ios/build/session.json"
-npx playwright test tests/iphone.spec.js --workers=1
+if [[ "${USE_BRIDGE_SAMPLE:-0}" == 1 ]]; then
+  test -s "$SWIFT_SAMPLE"
+else
+  npx playwright test tests/iphone.spec.js --workers=1
+fi
 swiftc ios/App/SessionState.swift ios/Tests/main.swift -o ios/build/state-test
 ios/build/state-test "$SWIFT_SAMPLE"
 # Exercise the real SwiftUI controls against this checkout, not a live account.
