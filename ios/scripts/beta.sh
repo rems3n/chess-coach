@@ -19,6 +19,7 @@ trap cleanup EXIT
 printf %s "$IOS_PROFILE" | base64 -D >"$work/coach.mobileprovision"
 security cms -D -i "$work/coach.mobileprovision" >"$work/profile.plist"
 uuid=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$work/profile.plist")
+profile_name=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$work/profile.plist")
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$work/profile.plist")
 [[ "$bundle" == "$APPLE_TEAM_ID.com.gustygroup.chesscoach" ]] || { echo 'Provisioning profile does not match Chess Coach'; exit 1; }
 profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
@@ -38,7 +39,12 @@ unset IOS_CERTIFICATE_P12 IOS_CERTIFICATE_PASSWORD IOS_PROFILE ASC_PRIVATE_KEY
 xcodebuild archive -project ios/ChessCoach.xcodeproj -scheme ChessCoach -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$work/Coach.xcarchive" \
   CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" PROVISIONING_PROFILE_SPECIFIER="$uuid"
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" PROVISIONING_PROFILE_SPECIFIER="$profile_name"
+info="$work/Coach.xcarchive/Products/Applications/ChessCoach.app/Info.plist"
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info")" == "com.gustygroup.chesscoach" ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$info")" == "false" ]] || {
+  echo 'Check the approved export compliance setting in the signed app'; exit 1;
+}
 python3 - "$work/export.plist" "$APPLE_TEAM_ID" "$uuid" <<'PY'
 import sys,plistlib
 path,team,profile=sys.argv[1:]

@@ -16,6 +16,13 @@ targets:
     type: application
     platform: iOS
     sources: [App]
+    # Reassess before shipping any new encryption beyond Apple's system APIs.
+    info:
+      path: build/ChessCoach-Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        ITSAppUsesNonExemptEncryption: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gustygroup.chesscoach
